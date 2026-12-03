@@ -21,6 +21,7 @@ const { rootsFromEnv } = require('./workpapers/drive');
 const { makeTaxDome } = require('./taxdome');
 const { makeTaxDomeRouter } = require('./routes/taxdome');
 const { makeDashboardRouter } = require('./apps/dashboard');
+const { makeStratusRouter } = require('./apps/stratus');
 
 function createApp(opts = {}) {
   const app = express();
@@ -89,6 +90,15 @@ function createApp(opts = {}) {
     res.type('html').send(perfTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
   });
 
+  // StratUs: the team's how-things-work pages (moved in from the StratUs Google Site), for everyone with a role.
+  const stratusTemplate = fs.readFileSync(path.join(PUBLIC, 'stratus.html'), 'utf8');
+  app.get(['/stratus', '/stratus/'], requireUser({ html: true }), (req, res) => {
+    const json = v => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    const boot = '<script>\n  window.CURRENT_USER = ' + json(req.user) + ';\n  window.CSRF_TOKEN = ' + json(csrfFor(req.user.email)) + ';\n</script>';
+    res.set('Cache-Control', 'no-store');
+    res.type('html').send(stratusTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
+  });
+
   // Tax Compliance Dashboard: its own page for everyone with a role.
   const dashTemplate = fs.readFileSync(path.join(PUBLIC, 'dashboard.html'), 'utf8');
   app.get(['/dashboard', '/dashboard/'], requireUser({ html: true }), (req, res) => {
@@ -147,6 +157,7 @@ function createApp(opts = {}) {
   app.use(makeTaxDomeRouter({ taxdome, wpStore: workpapers.store }));
   // Tax Compliance Dashboard's numbers: everyone with a role, filtered to their return groups.
   app.use(makeDashboardRouter({ wpStore: workpapers.store, taxdome, clock: opts.clock }));
+  app.use(makeStratusRouter());
 
   // Which apps each person may open. Admins can see it; only owners change it. Owners always keep both.
   app.get('/api/app-access', async (req, res, next) => {

@@ -147,3 +147,31 @@ test('dashboard: TaxDome jobs stay off until TAXDOME_JOBS=on', async () => {
   const r = await get('/api/dashboard');
   assert.equal(r.body.taxdome.off, true);
 });
+
+/* ---------- StratUs ---------- */
+const csrf = () => require('../src/auth').csrfFor(config.dev.email);
+const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf() }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+test('stratus: everyone reads the pages; only owners and admins edit; reset brings back the original', async () => {
+  as('viewer@stratvian.com', 'Viewer', ['general']);
+  assert.equal((await get('/stratus')).status, 200);
+  let r = await get('/api/stratus');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.canEdit, false);
+  assert.deepEqual(r.body.pages.map(p => p.key), ['home', 'get-started', 'benefits', 'comms', 'crm', 'faqs', 'glossary', 'core-value-award']);
+  const ben = r.body.pages.find(p => p.key === 'benefits');
+  assert.match(ben.md, /\$100\.08/);
+  assert.equal(ben.edited, false);
+  // No passwords in the starting copy.
+  assert.ok(!r.body.pages.some(p => /Delavanrocks/i.test(p.md)));
+  assert.equal((await post('/api/stratus', { key: 'faqs', md: '# FAQs\nhi' })).status, 403);
+  as('admin@stratvian.com', 'Admin', ['general']);
+  assert.equal((await post('/api/stratus', { key: 'nope', md: 'x' })).status, 400);
+  assert.equal((await post('/api/stratus', { key: 'faqs', md: '   ' })).status, 400);
+  assert.equal((await post('/api/stratus', { key: 'faqs', md: '# FAQs\n## Wifi password\nAsk the front desk' })).status, 200);
+  r = await get('/api/stratus');
+  const faqs = r.body.pages.find(p => p.key === 'faqs');
+  assert.equal(faqs.edited, true); assert.equal(faqs.updatedBy, 'admin@stratvian.com'); assert.match(faqs.md, /front desk/);
+  assert.equal((await post('/api/stratus', { key: 'faqs', reset: true })).status, 200);
+  r = await get('/api/stratus');
+  assert.equal(r.body.pages.find(p => p.key === 'faqs').edited, false);
+});
