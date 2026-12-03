@@ -1359,7 +1359,7 @@ function head(toolbar){
   else if (UI.view === "client" && any) ttl = `${ydrop}<span>${esc(clientName(any))}</span>`;
   return `<div class="pagehead"><div style="min-width:0">
     <div class="ptitle">${ttl}${m && S.final ? `<span class="pill green">Signed off</span>` : ""}</div></div>
-    ${search()}<div class="spacer"></div><div class="toolbar">${toolbar || ""}${chat}${m ? wpMenu(m) : ""}</div></div>`;
+    ${search()}<div class="spacer"></div><div class="toolbar">${toolbar || ""}${chat}${m ? wpMenu(m) : ""}${window.KPI && KPI.goalRing ? KPI.goalRing() : ""}</div></div>`;
 }
 
 const ACCEPT = {pdf:"application/pdf", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif", webp:"image/webp", heic:"image/heic", heif:"image/heif", csv:"text/csv", txt:"text/plain"};

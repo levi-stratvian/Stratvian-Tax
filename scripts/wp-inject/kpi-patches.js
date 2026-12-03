@@ -9,6 +9,8 @@ module.exports = function kpiPatches(patch) {
     'window.KPI_CTX = { get isReviewer() { return isReviewer; }, get meId() { return meId; }, get UI() { return UI; }, get S() { return S; }, schedule: () => schedule(), toast: m => toast(m), icon: k => icon(k) };\n');
   patch('kpi nav', '  const side = `<aside class="sidebar">',
     '  if (window.KPI) nav += KPI.nav(inWp);\n  const side = `<aside class="sidebar">');
+  patch('kpi goal ring', '${chat}${m ? wpMenu(m) : ""}</div></div>`;',
+    '${chat}${m ? wpMenu(m) : ""}${window.KPI && KPI.goalRing ? KPI.goalRing() : ""}</div></div>`;');
   patch('kpi units badge', '<td><span class="pill ${STATUS_TONE(w.status)}">${esc(w.status || "Not started")}</span></td>',
     '<td><span class="pill ${STATUS_TONE(w.status)}">${esc(w.status || "Not started")}</span>${window.KPI ? KPI.badge(w) : ""}</td>');
   patch('kpi point tag', '${stp}<span>${esc(who(p.by))} · ${ftime(p.at)}</span></div>',

@@ -66,6 +66,7 @@ async function seed() {
     if (st !== 'Not started') await wpStore.setDoc('kpiReturns/' + id, { wpId: id, preparer: people[i % 4], units: [1, 1.5, 2, 3][i % 4], cycleDays: 3 + (i % 6), review1At: /Signed|review/.test(st) ? at : undefined, sendBacks: i % 3 === 0 ? 1 : 0, firstPrepSignAt: signed, events: [] });
     if (st === 'Signed off' && i % 2 === 0) await wpStore.setDoc('data/reviewer/signoff/' + id, { by, at });
   }
+  await wpStore.setDoc('kpiReturns/test-dash-week', { wpId: 'test-dash-week', preparer: 'prep@stratvian.com', units: 3, firstPrepSignAt: new Date().toISOString(), events: [] });
   await wpStore.setDoc('kpiSettings/main', { teamGoals: { [require('../src/workpapers/kpi/rules').seasonOf(new Date().toISOString()).key]: { units: 60, clean: 25, reward: 'Team lunch at Nostrana' } } });
   for (const [e, n] of [['prep@stratvian.com', 'Pat Preparer'], ['aman@stratvian.com', 'Aman Amani'], ['dugan@stratvian.com', 'Dugan Sanders'], ['dan@stratvian.com', 'Dan']]) await wpStore.setDoc('kpiStaff/' + e, { name: n, level: 'Associate', active: true });
   const doc = (id, d) => wpStore.setDoc('workpapers/test-smith-pat-2025/documents/' + id, Object.assign({ support: false, owner: 'Pat', createdAt: at }, d));

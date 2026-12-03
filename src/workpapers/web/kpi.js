@@ -140,6 +140,16 @@
   .kpi-nwk>div{height:5px;border-radius:999px;background:var(--line-2);overflow:hidden;margin-top:5px}
   .kpi-nwk>div>i{display:block;height:100%;background:var(--accent);border-radius:999px;transform-origin:left center;animation:kpi-grow .8s cubic-bezier(.2,.7,.2,1)}
   .kpi-nwk.met>div>i{background:var(--gold)}
+  .kpi-ring{position:relative;display:grid;place-items:center;width:38px;height:38px;flex:none;margin-left:6px;border-radius:50%;text-decoration:none}
+  .kpi-ring svg{position:absolute;inset:0;width:38px;height:38px}
+  .kpi-ring b{position:relative;font:800 10px Inter,system-ui,sans-serif;color:var(--accent);letter-spacing:-.02em}
+  .kpi-ring.won b{font-size:16px;animation:kpibob 1.6s ease-in-out infinite}
+  .kpi-ring.t3{filter:drop-shadow(0 0 6px rgba(239,188,71,.8))}
+  .kpi-ring i{position:absolute;inset:-3px;border-radius:50%;animation:kpipulse 2s ease-out infinite}
+  .kpi-ring:hover{transform:scale(1.08);transition:transform .15s}
+  @keyframes kpibob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px) scale(1.08)}}
+  @keyframes kpipulse{0%{box-shadow:0 0 0 0 rgba(239,188,71,.55)}100%{box-shadow:0 0 0 10px rgba(239,188,71,0)}}
+  @media (prefers-reduced-motion:reduce){.kpi-ring.won b,.kpi-ring i{animation:none}}
   .kpi-ov.kpi-page{position:static;inset:auto;z-index:auto;background:transparent;overflow:visible}
   .kpi-page .kpi-top{position:static;background:transparent;border:0;padding:0 0 6px}
   .kpi-page .kpi-top h2{font-size:24px;color:var(--accent)}
@@ -225,11 +235,25 @@
     return `<button type="button" class="kpi-nwk${met ? ' met' : ''}" data-act="kpi" data-v="season" title="${sign ? 'Returns you signed off this week, against your signing goal' : 'Units signed off as preparer this week, against your weekly goal'}">
       <span class="ln"><span>${met ? (sign ? 'Signing goal reached' : 'Weekly goal reached') : (sign ? 'Signed this week' : 'This week')}</span><span><b>${num(w.units)}</b> / ${num(w.target)}</span></span><div><i style="width:${p}%"></i></div></button>`;
   }
+  /* The weekly goal tracker, top right of the Workpapers header: a ring that fills toward this week's
+     goal. Past the goal it turns gold with a flame, past the 125% stretch a trophy. Opens Performance. */
+  function goalRing() {
+    addCss(); loadWeek();
+    const w = K.week; if (!w || !w.target) return '';
+    const f = w.units / w.target, pct = Math.round(f * 100), r = 15, C = 2 * Math.PI * r;
+    const tier = f >= 1.25 ? 3 : f >= 1 ? 2 : 0, icon = tier === 3 ? '🏆' : tier === 2 ? '🔥' : '';
+    const lab = (w.kind === 'sign' ? 'Returns signed' : 'Units') + ' this week: ' + num(w.units) + ' of ' + num(w.target) + (tier === 3 ? '. Stretch smashed!' : tier === 2 ? '. Weekly goal beaten!' : '') + ' Click for Performance.';
+    return `<a class="kpi-ring${tier ? ' won t' + tier : ''}" href="/performance" title="${H(lab)}" aria-label="${H(lab)}">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="${r}" fill="none" stroke="var(--line)" stroke-width="4"/>
+      <circle cx="18" cy="18" r="${r}" fill="none" stroke="${tier ? '#efbc47' : 'var(--accent)'}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(C * Math.min(1, f)).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 18 18)"/></svg>
+      <b>${icon || Math.min(pct, 999) + '%'}</b>${tier ? '<i></i>' : ''}</a>`;
+  }
   function nav(inWp) {
-    addCss(); loadUnits(); loadWeek();
-    // Staff scoring lives in the Performance app now; Workpapers keeps the week bar and one way in.
+    addCss(); loadUnits();
+    // Staff scoring lives in the Performance app now; Workpapers keeps one way in.
     // The TaxDome Jobs screens are off until the firm decides how to use the TaxDome connection.
-    let h = `<div class="nav-label">Performance</div>` + navWeek();
+    // The weekly goal now shows as the ring beside the logo (apps-menu.js), so no week bar here.
+    let h = `<div class="nav-label">Performance</div>`;
     h += `<button type="button" data-act="kpi" data-v="perf">${STAR}<span>My Performance</span></button>`;
     if (inWp) h += `<button type="button" data-act="kpi" data-v="flag" title="Flag a tax planning opportunity for this client's tax manager">${FLAG}<span>Flag Planning Opp</span></button>`;
     return h;
@@ -1032,5 +1056,5 @@
   };
 
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (modalEl && modalEl.innerHTML) modal(''); else if (K.ov) HANDLERS['ov-close'](); } });
-  window.KPI = Object.freeze({ nav, badge, prepBox, reviewerBox, pointTag, gate, act, reopen, blockOverwrite, open: openOv, refresh, _state: K });
+  window.KPI = Object.freeze({ nav, badge, prepBox, reviewerBox, pointTag, gate, act, reopen, blockOverwrite, open: openOv, refresh, goalRing, _state: K });
 })();

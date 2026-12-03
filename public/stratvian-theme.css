@@ -20,6 +20,8 @@
 .sv-side,
 #listShell .ls-side,
 html:not(.wp-dark) .sidebar{background:var(--sv-forest)!important;border-right:0!important;color:var(--sv-side-ink)}
+/* No sideways scroll bar in any sidebar. */
+.sv-side,#listShell .ls-side,.sidebar,aside{overflow-x:hidden}
 
 /* ---------- Tax Plans client list (the light list shell) ---------- */
 #listShell{background:var(--sv-cream)}
