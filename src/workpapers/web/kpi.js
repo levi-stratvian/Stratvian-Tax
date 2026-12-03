@@ -171,6 +171,28 @@
   .pf-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
   .pf-step{font-size:12px;padding:4px 10px;border-radius:20px;background:rgba(255,255,255,.12);color:#e8f1ec}
   .pf-step.got{background:#efbc47;color:#3b2a05;font-weight:700}
+  .pf-trk{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+  .pf-tk{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+  .pf-tk h4{align-self:stretch;text-align:left}
+  .pf-gauge{width:100%;max-width:190px;display:block}
+  .pf-gauge .gv,.pf-chart .gv{font:800 22px var(--font-display,Inter);fill:var(--accent)}
+  .pf-chart{width:100%;height:auto;display:block}
+  .pf-chart .ax,.pf-gauge .ax{font:600 10.5px Inter,sans-serif;fill:#7d8a83}
+  .pf-chart .ax.cur{fill:var(--accent);font-weight:800}
+  .pf-chart .vl{font:700 11px Inter,sans-serif;fill:#3a4a43}
+  .pf-chart .st{font:12px Inter,sans-serif;fill:#8a5a12}
+  .pf-big{font:800 26px var(--font-display,Inter);color:var(--accent);margin:14px 0 6px}
+  .pf-big span{font-size:14px;color:var(--muted)}
+  .pf-legend{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+  .pf-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+  .pf-legend b.dash{display:inline-block;width:16px;border-top:2px dashed #173f36}
+  .pf-legend b.dot{display:inline-block;width:16px;border-top:2px dotted #b98410}
+  .pf-sec{font:800 18px var(--font-display,Inter);color:var(--accent);margin:4px 0}
+  .pf-more{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px 16px}
+  .pf-more summary{cursor:pointer;font-weight:700;padding:10px 0;color:var(--accent)}
+  .pf-more-in{display:flex;flex-direction:column;gap:14px;padding-bottom:14px}
+  @media (max-width:1100px){.pf-trk{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media (max-width:700px){.pf-trk{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .pf-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
   .pf-tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;position:relative;overflow:hidden}
   .pf-tile .e{font-size:22px;line-height:1}
@@ -588,10 +610,10 @@
     if (!ovEl) { ovEl = document.createElement('div'); ovEl.id = 'kpi-ov-root'; document.body.appendChild(ovEl); }
     drawOv();
   }
-  HANDLERS['ov-close'] = () => { if (PAGE) return openOv('home'); K.ov = null; if (ovEl) ovEl.innerHTML = ''; };
+  HANDLERS['ov-close'] = () => { if (PAGE) return openOv('season'); K.ov = null; if (ovEl) ovEl.innerHTML = ''; };
   HANDLERS['ov-tab'] = b => { K.ov.tab = b.dataset.v; K.ov.data = null; drawOv(); };
   HANDLERS['ov-go'] = b => { openOv(b.dataset.v); };
-  const TITLES = { home: 'Home', season: 'My Season', team: 'Team', awards: 'Awards', pod: 'Pod & Firm', queue: 'Manager Queue' };
+  const TITLES = { home: 'My Performance', season: 'My Performance', team: 'Team', awards: 'Awards', pod: 'Pod & Firm', queue: 'Manager Queue' };
   function frame(title, tabs, body, right) {
     if (PAGE) return `<div class="kpi-ov kpi-page" aria-label="${H(title)}"><div class="kpi-top"><h2>${H(title)}</h2>${right || ''}</div>
       ${tabs ? `<div class="kpi-tabs">${tabs.map(([k, l]) => `<button class="${K.ov.tab === k ? 'on' : ''}" data-kpi="ov-tab" data-v="${k}">${H(l)}</button>`).join('')}</div>` : ''}
@@ -615,29 +637,87 @@
   function drawOv() {
     if (!K.ov) return;
     const v = K.ov.view;
-    if (v === 'home') return paint(vHome());
-    if (v === 'season') return paint(vSeason());
-    if (v === 'team') return paint(vTeam());
-    if (v === 'awards') return paint(vAwards());
+    if (v === 'home' || v === 'season') return paint(vMine());
+    if (v === 'team' || v === 'awards') return paint(vTeamAll());
     if (v === 'pod') return paint(vPod());
     if (v === 'queue') return paint(vQueue());
   }
   const errBox = () => (K.ov.err ? `<div class="banner warn"><span>${H(K.ov.err)}</span></div>` : '');
   function refresh() { if (K.ov) { K.ov.data = null; drawOv(); } }
 
-  /* ----- Home (the Performance page) -----
-     Built only from what My Season and Team already show: the person's own week, stars, streaks,
-     next goals, badges and awards (private to them and their manager), and the firm-wide team goal
-     and top 3 (everyone sees those). Criticals never change points or awards. */
+  /* ---------- charts (plain SVG, no library) ---------- */
+  const STAR_FILL = ['#d9dfdb', '#f3d98c', '#efbc47', '#c8901a'];
+  /** Weekly units as bars, coloured by stars, with the goal (dashed) and stretch (dotted) lines. */
+  function weekChart(hs) {
+    const W = 720, Hh = 230, padL = 34, padB = 34, padT = 18, n = hs.length;
+    const max = Math.max(1, ...hs.map(x => Math.max(x.units, (x.target || 0) * 1.25))) * 1.1;
+    const y = v => padT + (Hh - padT - padB) * (1 - v / max), bw = (W - padL - 10) / n;
+    let g = '';
+    [0.25, 0.5, 0.75, 1].forEach(f => { const v = max * f; g += `<line x1="${padL}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="#eef1ef"/><text x="${padL - 6}" y="${y(v) + 4}" text-anchor="end" class="ax">${num(v, 1)}</text>`; });
+    hs.forEach((x, i) => {
+      const x0 = padL + i * bw + bw * 0.18, w = bw * 0.64, top = y(x.units), st = x.stars || 0;
+      if (x.target) g += `<line x1="${padL + i * bw + 2}" x2="${padL + (i + 1) * bw - 2}" y1="${y(x.target)}" y2="${y(x.target)}" stroke="#173f36" stroke-width="2" stroke-dasharray="5 4"/>`
+        + `<line x1="${padL + i * bw + 2}" x2="${padL + (i + 1) * bw - 2}" y1="${y(x.target * 1.25)}" y2="${y(x.target * 1.25)}" stroke="#b98410" stroke-width="1.5" stroke-dasharray="2 3"/>`;
+      g += `<rect x="${x0}" y="${top}" width="${w}" height="${Math.max(0, y(0) - top)}" rx="6" fill="${STAR_FILL[st]}"${x.current ? ' stroke="#173f36" stroke-width="2"' : ''}><title>${H((x.current ? 'This week' : 'Week of ' + x.from) + ': ' + num(x.units) + ' units' + (x.target ? ' of ' + num(x.target) : '') + ', ' + st + ' star' + (st === 1 ? '' : 's'))}</title></rect>`;
+      g += `<text x="${x0 + w / 2}" y="${top - 6}" text-anchor="middle" class="vl">${num(x.units, 1)}</text>`;
+      if (st) g += `<text x="${x0 + w / 2}" y="${y(0) - 8}" text-anchor="middle" class="st">${'★'.repeat(st)}</text>`;
+      g += `<text x="${x0 + w / 2}" y="${Hh - 12}" text-anchor="middle" class="ax${x.current ? ' cur' : ''}">${x.current ? 'This wk' : day(x.from + 'T12:00:00Z')}</text>`;
+    });
+    return `<svg class="pf-chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Units signed off each week against the weekly goal">${g}</svg>`;
+  }
+  /** Points by month as an area line, with the value on each point. */
+  function pointsChart(tr) {
+    const W = 360, Hh = 180, padL = 10, padR = 10, padT = 22, padB = 28, n = tr.length;
+    const max = Math.max(1, ...tr.map(t => t.points)) * 1.15, x = i => padL + (W - padL - padR) * (n === 1 ? 0.5 : i / (n - 1)), y = v => padT + (Hh - padT - padB) * (1 - v / max);
+    const pts = tr.map((t, i) => [x(i), y(t.points)]);
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+    const area = line + ` L${x(n - 1)} ${y(0)} L${x(0)} ${y(0)} Z`;
+    const ml = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+    return `<svg class="pf-chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Points by month"><defs><linearGradient id="pfa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efbc47" stop-opacity=".45"/><stop offset="1" stop-color="#efbc47" stop-opacity="0"/></linearGradient></defs>
+      <path d="${area}" fill="url(#pfa)"/><path d="${line}" fill="none" stroke="#c8901a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#fff" stroke="#c8901a" stroke-width="2.5"/><text x="${p[0]}" y="${p[1] - 9}" text-anchor="middle" class="vl">${num(tr[i].points, 1)}</text><text x="${p[0]}" y="${Hh - 8}" text-anchor="middle" class="ax">${ml(tr[i].month)}</text>`).join('')}</svg>`;
+  }
+  /** Quality by month: clean returns (green) and returns with Standard errors (amber), stacked. */
+  function qualityChart(tr) {
+    const W = 360, Hh = 180, padT = 16, padB = 28, n = tr.length, bw = (W - 20) / n;
+    const max = Math.max(1, ...tr.map(t => t.graded)) * 1.15, y = v => padT + (Hh - padT - padB) * (1 - v / max);
+    const ml = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+    let g = '';
+    tr.forEach((t, i) => {
+      const x0 = 10 + i * bw + bw * 0.22, w = bw * 0.56, clean = t.clean || 0, other = Math.max(0, (t.graded || 0) - clean);
+      g += `<rect x="${x0}" y="${y(clean)}" width="${w}" height="${y(0) - y(clean)}" rx="4" fill="#3f8f6b"><title>${H(ml(t.month) + ': ' + clean + ' clean')}</title></rect>`;
+      g += `<rect x="${x0}" y="${y(clean + other)}" width="${w}" height="${y(clean) - y(clean + other)}" rx="4" fill="#efbc47"><title>${H(ml(t.month) + ': ' + other + ' with Standard errors')}</title></rect>`;
+      if (t.graded) g += `<text x="${x0 + w / 2}" y="${y(clean + other) - 5}" text-anchor="middle" class="vl">${Math.round((t.cleanRate || 0) * 100)}%</text>`;
+      g += `<text x="${x0 + w / 2}" y="${Hh - 8}" text-anchor="middle" class="ax">${ml(t.month)}</text>`;
+    });
+    return `<svg class="pf-chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Clean returns by month">${g}</svg>`;
+  }
+  /** A half-circle gauge. */
+  function gauge(frac, big, small, color) {
+    const f = Math.max(0, Math.min(1, frac || 0)), r = 70, cx = 90, cy = 86, a = Math.PI * (1 - f);
+    const ex = cx + r * Math.cos(a), ey = cy - r * Math.sin(a);
+    return `<svg class="pf-gauge" viewBox="0 0 180 100" aria-hidden="true"><path d="M20 86 A70 70 0 0 1 160 86" fill="none" stroke="#eef1ef" stroke-width="16" stroke-linecap="round"/>
+      ${f > 0 ? `<path d="M20 86 A70 70 0 0 1 ${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="${color || '#173f36'}" stroke-width="16" stroke-linecap="round"/>` : ''}
+      <text x="90" y="78" text-anchor="middle" class="gv">${big}</text><text x="90" y="96" text-anchor="middle" class="ax">${small}</text></svg>`;
+  }
+  function donut(frac, label) {
+    const f = Math.max(0, Math.min(1, frac || 0)), r = 38, C = 2 * Math.PI * r;
+    return `<svg class="pf-gauge" viewBox="0 0 100 100" aria-hidden="true" style="max-width:120px"><circle cx="50" cy="50" r="${r}" fill="none" stroke="#efbc47" stroke-width="13"/>
+      <circle cx="50" cy="50" r="${r}" fill="none" stroke="#3f8f6b" stroke-width="13" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/>
+      <text x="50" y="55" text-anchor="middle" class="gv" style="font-size:19px">${label}</text></svg>`;
+  }
+
+  /* ----- My Performance: one page, charts first -----
+     The person's own numbers are private to them and their manager. Criticals never change points or awards. */
   const STAR_SVG = (on, pop, i) => `<svg class="pf-star${on ? '' : ' off'}${on && pop ? ' pop' : ''}" style="${on && pop ? 'animation-delay:' + (i * 0.15) + 's' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path fill="${on ? '#efbc47' : '#ffffff'}" stroke="${on ? '#b98410' : 'none'}" stroke-width="1" d="M12 2.6l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>`;
   const BADGE_INFO = [
     { k: 'cleanStreak', l: 'Clean Streak', e: '✨', how: '10 clean returns in a row' },
     { k: 'spotter', l: 'Spotter', e: '🔎', how: '3 planning flags marked valid' },
     { k: 'heavyLifter', l: 'Heavy Lifter', e: '🏋️', how: 'Win Heavy Lifter in any month' },
   ];
-  const AWARD_INFO = { cleanSheet: ['🧼', 'Cleanest work on 8+ units in a month'], heavyLifter: ['🏋️', 'Most complex units in a month, at least half clean'], clientChampion: ['💬', 'Best client surveys (5 or more) in a month'], spotter: ['🔎', 'Most planning flags in a month'], mostImproved: ['📈', 'Biggest drop in errors per return'] };
   const QUEST_ICON = { cleanStreak: '✨', bestStreak: '🔥', spotter: '🔎', cleanSheet: '🧼', bestWeek: '🚀', strategies: '🧠' };
-  function greet(name) {
+  function greet(name, isMe) {
+    if (!isMe) return name || '';
     const h = new Date().getHours(), first = String(name || '').split(/[ @.]/)[0];
     return (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : '');
   }
@@ -649,60 +729,92 @@
       const c = document.createElement('i');
       c.style.left = Math.random() * 100 + 'vw'; c.style.background = colors[i % colors.length];
       c.style.animationDuration = (2.2 + Math.random() * 1.8) + 's'; c.style.animationDelay = (Math.random() * 0.6) + 's';
-      c.style.transform = 'rotate(' + Math.random() * 360 + 'deg)';
       box.appendChild(c);
     }
     document.body.appendChild(box); setTimeout(() => box.remove(), 5000);
   }
-  function vHome() {
-    const o = K.ov;
-    const me = fetchOnce('home', '/season');
+  function teamStrip(t) {
+    if (!t) return '';
+    const gl = t.goal, bar = (v, of) => `<div class="kpi-bar gold"><i style="width:${of ? Math.min(100, Math.round(v / of * 100)) : 0}%"></i></div>`;
+    const pod = t.topPoints || [], order = [pod[1], pod[0], pod[2]], cls = ['p2', 'p1', 'p3'], rk = [2, 1, 3];
+    return `<div class="pf-two"><div class="kpi-card"><h4>Team quest · ${H(t.season.label)}</h4>${gl ? `<div style="margin:8px 0 4px" class="kpi-row"><b>Firm-wide units</b><span style="flex:1"></span><span class="kpi-sub">${num(t.progress.units)} of ${num(gl.units)}</span></div>${bar(t.progress.units, gl.units)}
+        <div style="margin:10px 0 4px" class="kpi-row"><b>Clean returns</b><span style="flex:1"></span><span class="kpi-sub">${num(t.progress.clean)} of ${num(gl.clean)}</span></div>${bar(t.progress.clean, gl.clean)}
+        <div class="kpi-sub" style="margin-top:10px">🎁 Reach both and the team unlocks <b>${H(gl.reward || 'a team reward')}</b>.</div>` : `<div class="kpi-sub">No team goal set yet. ${num(t.progress.units)} units and ${t.progress.clean} clean returns so far.</div>`}
+        ${t.teamWeek && t.teamWeek.target ? `<div class="kpi-sub" style="margin-top:10px">This week together: <b>${num(t.teamWeek.units)}</b> of ${num(t.teamWeek.target)} units · ${t.teamWeek.hit} of ${t.teamWeek.of} people at their goal.</div>` : ''}</div>
+      <div class="kpi-card"><h4>Top 3 by season points</h4>${pod.length ? `<div class="pf-podium">${order.map((x, i) => x ? `<div class="${cls[i]}"><div class="nm">${H(x.name)}</div><div class="pt">${num(x.points)} pts</div><div class="blk">${rk[i]}</div></div>` : '<div></div>').join('')}</div>` : '<div class="kpi-empty">Nobody on the board yet. Be the first.</div>'}
+        ${(t.topStreaks || []).length ? `<div class="kpi-sub" style="margin-top:10px">🔥 Longest clean streaks: ${t.topStreaks.map(x => H(x.name) + ' (' + x.streak + ')').join(' · ')}</div>` : ''}</div></div>`;
+  }
+  function vMine() {
+    const o = K.ov; o.who = o.who || myId();
+    if (!K.roster && !o.rl) { o.rl = 1; api('/roster').then(r => { K.roster = r; drawOv(); }).catch(() => {}); }
     if (!o.team && !o.tl) { o.tl = 1; api('/team').then(t => { o.team = t; drawOv(); }).catch(() => { o.team = { err: true }; drawOv(); }); }
-    if (!me) return o.err ? frame('Home', null, errBox()) : loading('Home');
+    const me = fetchOnce('season:' + o.who, '/season?who=' + encodeURIComponent(o.who || ''));
+    const ro = K.roster;
+    const picker = ro && (ro.isManager || o.who !== ro.me) ? `<select data-kpi-who aria-label="Person">${ro.people.filter(p => p.active !== false && (ro.isOwner || p.manager === ro.me || p.email === ro.me || p.email === o.who)).map(p => `<option value="${H(p.email)}" ${p.email === o.who ? 'selected' : ''}>${H(p.name)}${p.email === ro.me ? ' (you)' : ''}</option>`).join('')}</select>` : '';
+    const title = 'My Performance';
+    if (!me) return o.err ? frame(title, null, errBox(), picker) : loading(title);
     const t = o.team && !o.team.err ? o.team : null;
+    if (me.director) return frame(title, null, errBox() + `<div class="pf-hero" style="grid-template-columns:1fr"><div><h3>${H(greet(me.name, me.isMe))}</h3><div class="sub">Directors don't have unit goals. Your signing goal and review checks are below.</div></div></div>` + teamStrip(t) + vDirector(me), picker);
+    const g = me.game, w = g.week, S = g.stars || { week: 0, season: 0, at: [] }, T = w.target || 0;
+    const bs = me.goalSeason, win = me.window, Q = bs.totals;
     let h = '';
-    if (me.director || !me.game) {
-      h += `<div class="pf-hero" style="grid-template-columns:1fr"><div><h3>${H(greet(me.name))}</h3><div class="sub">Directors don't have unit goals. Here is how the team is doing.</div></div></div>`;
-    } else {
-      const g = me.game, w = g.week, S = g.stars || { week: 0, season: 0, at: [] }, T = w.target || 0;
-      const end = T * 1.25, frac = end ? Math.min(1, w.units / end) : 0, R0 = 64, C = 2 * Math.PI * R0;
-      const ring = `<div class="pf-ring"><svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="${R0}" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="12"/>
-        <circle cx="75" cy="75" r="${R0}" fill="none" stroke="#efbc47" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(C * frac).toFixed(1)} ${C.toFixed(1)}"/></svg>
-        <div class="c"><b>${num(w.units)}</b><span>units this week</span></div></div>`;
+    // 1. This week: the ring, the stars and what the next star needs.
+    if (T) {
+      const end = T * 1.25, frac = Math.min(1, w.units / end), R0 = 64, C = 2 * Math.PI * R0;
       const labels = ['On the board', 'Weekly goal', 'Stretch'];
       const steps = (S.at || []).map((v, i) => `<span class="pf-step${S.week > i ? ' got' : ''}">${S.week > i ? '★ ' : ''}${labels[i]} · ${num(v)}</span>`).join('');
       const line = S.week >= 3 ? 'Three stars. That is a stretch week. Everything from here is extra.'
-        : S.next ? `${num(r2(S.next - w.units))} more unit${r2(S.next - w.units) === 1 ? '' : 's'} for your next star${w.bizLeft ? `, with ${plural(w.bizLeft, 'workday')} left` : ''}.` : '';
-      h += `<div class="pf-hero">${ring}<div><h3>${H(greet(me.name))}</h3><div class="sub">Week of ${day(w.from + 'T12:00:00Z')} · ${S.week ? (S.week === 1 ? 'You\'re on the board.' : S.week === 2 ? 'Weekly goal done. Nice work.' : 'Stretch reached!') : 'Every unit counts toward your first star.'}</div>
+        : S.next ? `${num(r2(S.next - w.units))} more unit${r2(S.next - w.units) === 1 ? '' : 's'} for the next star${w.bizLeft ? `, with ${plural(w.bizLeft, 'workday')} left` : ''}.` : '';
+      h += `<div class="pf-hero"><div class="pf-ring"><svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="${R0}" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="12"/>
+        <circle cx="75" cy="75" r="${R0}" fill="none" stroke="#efbc47" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(C * frac).toFixed(1)} ${C.toFixed(1)}"/></svg>
+        <div class="c"><b>${num(w.units)}</b><span>units this week</span></div></div>
+        <div><h3>${H(greet(me.name, me.isMe))}</h3><div class="sub">Week of ${day(w.from + 'T12:00:00Z')} · ${S.week ? (S.week === 1 ? 'On the board.' : S.week === 2 ? 'Weekly goal done. Nice work.' : 'Stretch reached!') : 'Every unit counts toward the first star.'}</div>
         <div class="pf-stars">${[0, 1, 2].map(i => STAR_SVG(S.week > i, true, i)).join('')}</div><div class="sub">${H(line)}</div><div class="pf-steps">${steps}</div></div></div>`;
-      if (S.week >= 2) setTimeout(() => confetti('pf-cheer-' + w.from + '-' + S.week), 300);
-      h += `<div class="pf-tiles">
-        <div class="pf-tile"><div class="e">⭐</div><div class="k">Stars, ${H(S.seasonLabel || 'this season')}</div><div class="v">${S.season}</div><div class="d">${S.all} in all</div></div>
-        <div class="pf-tile"><div class="e">🔥</div><div class="k">Weeks in a row at goal</div><div class="v">${g.weeksInARow.current}</div><div class="d">Best run ${plural(g.weeksInARow.best, 'week')}</div></div>
-        <div class="pf-tile"><div class="e">✨</div><div class="k">Clean returns in a row</div><div class="v">${me.streak.current}</div><div class="d">Best ${me.streak.best}</div></div>
-        <div class="pf-tile"><div class="e">🏅</div><div class="k">Points, ${H(me.window.label)}</div><div class="v">${num(me.window.totals.points)}</div><div class="d">${me.window.kind !== 'off' && me.goalSeason.goal ? num(me.goalSeason.totals.units) + ' of ' + num(me.goalSeason.goal.target) + ' season units' : 'Units × quality. Clean work earns 1.25×'}</div></div></div>`;
-      const hs = g.history || [];
-      if (hs.length) h += `<div class="kpi-card"><h4>Your weeks</h4><div class="pf-weeks">${hs.map(x => `<div class="pf-wk${x.current ? ' cur' : ''}" title="${num(x.units)} units${x.target ? ' of ' + num(x.target) : ''}"><div class="s">${'★'.repeat(x.stars || 0)}<i>${'★'.repeat(3 - (x.stars || 0))}</i></div><b style="display:block;font-size:13px;margin-top:2px">${num(x.units)} u</b><span>${x.current ? 'This week' : day(x.from + 'T12:00:00Z')}</span></div>`).join('')}</div></div>`;
-      const qs = (me.nextUp || []).filter(x => x.need > 0);
-      const trophies = BADGE_INFO.map(b => { const got = me.badges.find(x => x.k === b.k); return `<div class="pf-trophy ${got ? 'won' : 'locked'}" title="${H(got ? got.why : 'How to earn it: ' + b.how)}"><div class="t">${b.e}</div><b>${H(b.l)}</b><span>${H(got ? 'Earned' : b.how)}</span></div>`; }).join('')
-        + me.awards.map(a => { const inf = AWARD_INFO[a.k] || ['🏆', '']; return `<div class="pf-trophy won" title="${H(a.why || '')}"><div class="t">🏆</div><b>${H(a.l)}</b><span>${H(a.month)}</span></div>`; }).join('')
-        + `<div class="pf-trophy ${me.strategies.length ? 'won' : 'locked'}"><div class="t">🧠</div><b>Strategies</b><span>${me.strategies.length} of 20 signed off</span></div>`;
-      h += `<div class="pf-two"><div class="kpi-card"><h4>Quests</h4><div class="kpi-sub" style="margin-bottom:4px">Small goals that are close. Finish one and it turns gold.</div>${qs.length ? qs.map(x => { const p = Math.min(100, Math.round(x.have / x.need * 100));
-          return `<div class="pf-quest${x.done ? ' done' : ''}"><div class="ic">${x.done ? '🏆' : (QUEST_ICON[x.k] || '🎯')}</div><div class="m"><div class="kpi-row" style="justify-content:space-between"><b>${H(x.l)}</b><span class="kpi-sub">${num(Math.min(x.have, x.need))} / ${num(x.need)}</span></div><div class="kpi-bar${x.done ? ' gold' : ''}"><i style="width:${p}%"></i></div></div></div>`; }).join('') : '<div class="kpi-empty">No quests right now.</div>'}</div>
-        <div class="kpi-card"><h4>Trophy case</h4><div class="kpi-sub" style="margin-bottom:8px">Badges stay for good. Monthly awards show the month you won.</div><div class="pf-trophies">${trophies}</div></div></div>`;
+      if (S.week >= 2 && me.isMe) setTimeout(() => confetti('pf-cheer-' + w.from + '-' + S.week), 300);
     }
-    if (t) {
-      const gl = t.goal, bar = (v, of) => `<div class="kpi-bar gold"><i style="width:${of ? Math.min(100, Math.round(v / of * 100)) : 0}%"></i></div>`;
-      const pod = t.topPoints || [], order = [pod[1], pod[0], pod[2]], cls = ['p2', 'p1', 'p3'], rk = [2, 1, 3];
-      h += `<div class="pf-two"><div class="kpi-card"><h4>Team quest: ${H(t.season.label)}</h4>${gl ? `<div style="margin:8px 0 4px" class="kpi-row"><b>Firm-wide units</b><span class="sp" style="flex:1"></span><span class="kpi-sub">${num(t.progress.units)} of ${num(gl.units)}</span></div>${bar(t.progress.units, gl.units)}
-          <div style="margin:10px 0 4px" class="kpi-row"><b>Clean returns</b><span class="sp" style="flex:1"></span><span class="kpi-sub">${num(t.progress.clean)} of ${num(gl.clean)}</span></div>${bar(t.progress.clean, gl.clean)}
-          <div class="kpi-sub" style="margin-top:10px">🎁 Reach both and the team unlocks <b>${H(gl.reward || 'a team reward')}</b>.</div>` : `<div class="kpi-sub">No team goal set yet. ${num(t.progress.units)} units and ${t.progress.clean} clean returns so far.</div>`}
-          ${t.teamWeek && t.teamWeek.target ? `<div class="kpi-sub" style="margin-top:10px">This week together: <b>${num(t.teamWeek.units)}</b> of ${num(t.teamWeek.target)} units · ${t.teamWeek.hit} of ${t.teamWeek.of} people at their goal.</div>` : ''}</div>
-        <div class="kpi-card"><h4>Top 3 by season points</h4>${pod.length ? `<div class="pf-podium">${order.map((x, i) => x ? `<div class="${cls[i]}"><div class="nm">${H(x.name)}</div><div class="pt">${num(x.points)} pts</div><div class="blk">${rk[i]}</div></div>` : '<div></div>').join('')}</div>` : '<div class="kpi-empty">Nobody on the board yet. Be the first.</div>'}
-          ${(t.topStreaks || []).length ? `<div class="kpi-sub" style="margin-top:10px">🔥 Longest clean streaks: ${t.topStreaks.map(x => H(x.name) + ' (' + x.streak + ')').join(' · ')}</div>` : ''}</div></div>`;
-    }
-    h += `<div class="kpi-sub">🔒 Your own numbers are private to you and your manager. The team quest and top 3 are for everyone.</div>`;
-    return frame('Home', null, errBox() + h);
+    // 2. Trackers: season goal gauge, clean-rate donut, stars and streaks.
+    const sg = bs.goal ? Q.units / Math.max(1, bs.goal.target) : null;
+    h += `<div class="pf-trk">
+      <div class="kpi-card pf-tk"><h4>${H(bs.label)} goal</h4>${bs.goal ? gauge(sg, num(Q.units), 'of ' + num(bs.goal.target) + ' units', sg >= 1 ? '#efbc47' : '#173f36') : gauge(0, num(Q.units), 'units')}<div class="kpi-sub">${bs.goal ? (Q.units >= bs.goal.target ? '🎉 Season goal reached' : num(r2(bs.goal.target - Q.units)) + ' to go') : 'No season goal for this level'}</div></div>
+      <div class="kpi-card pf-tk"><h4>Clean rate</h4>${donut(Q.cleanRate || 0, Q.graded ? Math.round(Q.cleanRate * 100) + '%' : '–')}<div class="kpi-sub">${Q.clean} of ${Q.graded} returns clean in Round 1</div></div>
+      <div class="kpi-card pf-tk"><h4>Stars</h4><div class="pf-big">⭐ ${S.season}</div><div class="kpi-sub">${H(S.seasonLabel || 'This season')} · ${S.all} in all</div></div>
+      <div class="kpi-card pf-tk"><h4>Streaks</h4><div class="pf-big">🔥 ${g.weeksInARow.current}<span> wk</span> &nbsp; ✨ ${me.streak.current}</div><div class="kpi-sub">Weeks at goal (best ${g.weeksInARow.best}) · clean returns in a row (best ${me.streak.best})</div></div>
+      <div class="kpi-card pf-tk"><h4>Points, ${H(win.label)}</h4><div class="pf-big">🏅 ${num(win.totals.points)}</div><div class="kpi-sub">Units × quality. Clean work earns 1.25×</div></div></div>`;
+    // 3. The weekly chart.
+    if ((g.history || []).length) h += `<div class="kpi-card"><div class="kpi-row" style="justify-content:space-between"><h4 style="margin:0">Units by week</h4><span class="pf-legend"><i style="background:${STAR_FILL[1]}"></i>1★ <i style="background:${STAR_FILL[2]}"></i>2★ <i style="background:${STAR_FILL[3]}"></i>3★ <b class="dash"></b>goal <b class="dot"></b>stretch</span></div>${weekChart(g.history)}</div>`;
+    // 4. Points and quality by month.
+    if ((me.trend || []).length) h += `<div class="pf-two"><div class="kpi-card"><h4>Points by month</h4>${pointsChart(me.trend)}</div><div class="kpi-card"><div class="kpi-row" style="justify-content:space-between"><h4 style="margin:0">Quality by month</h4><span class="pf-legend"><i style="background:#3f8f6b"></i>clean <i style="background:#efbc47"></i>Standard errors</span></div>${qualityChart(me.trend)}</div></div>`;
+    // 5. Quests and the trophy case.
+    const qs = (me.nextUp || []).filter(x => x.need > 0);
+    const trophies = BADGE_INFO.map(b => { const got = me.badges.find(x => x.k === b.k); return `<div class="pf-trophy ${got ? 'won' : 'locked'}" title="${H(got ? got.why : 'How to earn it: ' + b.how)}"><div class="t">${b.e}</div><b>${H(b.l)}</b><span>${H(got ? 'Earned' : b.how)}</span></div>`; }).join('')
+      + me.awards.map(a => `<div class="pf-trophy won"><div class="t">🏆</div><b>${H(a.l)}</b><span>${H(new Date(a.month + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }))}</span></div>`).join('')
+      + `<div class="pf-trophy ${me.strategies.length ? 'won' : 'locked'}"><div class="t">🧠</div><b>Strategies</b><span>${me.strategies.length} of 20 signed off</span></div>`;
+    h += `<div class="pf-two"><div class="kpi-card"><h4>Quests</h4>${qs.length ? qs.map(x => { const p = Math.min(100, Math.round(x.have / x.need * 100));
+        return `<div class="pf-quest${x.done ? ' done' : ''}"><div class="ic">${x.done ? '🏆' : (QUEST_ICON[x.k] || '🎯')}</div><div class="m"><div class="kpi-row" style="justify-content:space-between"><b>${H(x.l)}</b><span class="kpi-sub">${num(Math.min(x.have, x.need))} / ${num(x.need)}</span></div><div class="kpi-bar${x.done ? ' gold' : ''}"><i style="width:${p}%"></i></div></div></div>`; }).join('') : '<div class="kpi-empty">No quests right now.</div>'}</div>
+      <div class="kpi-card"><h4>Trophy case</h4><div class="pf-trophies">${trophies}</div></div></div>`;
+    // 6. The team, then the details (grades a manager can change, scoresheet, flags) folded away.
+    h += teamStrip(t);
+    h += `<details class="pf-more"${o.openMore ? ' open' : ''}><summary>Grades, scoresheet and details</summary><div class="pf-more-in">
+      <div class="kpi-grid"><div class="kpi-card"><h4>Standard errors per return</h4><div class="kpi-big">${num(Q.stdPerReturn)}</div></div><div class="kpi-card"><h4>Review rounds</h4><div class="kpi-big">${num(Q.avgRounds)}</div></div><div class="kpi-card"><h4>Cycle time</h4><div class="kpi-big">${num(Q.avgCycle, 1)}</div><div class="kpi-sub">Business days, prep start to Review 1</div></div></div>
+      ${seasonDetails(me)}</div></details>`;
+    h += `<div class="kpi-priv">🔒 Private to ${me.isMe ? 'you' : H(me.name)} and ${me.isMe ? 'your' : 'their'} manager. Criticals never change points or awards. The team quest and top 3 are for everyone.</div>`;
+    return frame(me.isMe ? title : me.name, null, errBox() + h, picker);
+  }
+  document.addEventListener('toggle', e => { if (e.target && e.target.classList && e.target.classList.contains('pf-more') && K.ov) K.ov.openMore = e.target.open; }, true);
+
+  /* ----- Team & Awards: one page ----- */
+  function vTeamAll() {
+    const o = K.ov;
+    const tk = 't:' + (o.season || ''), ak = 'a:' + (o.month || '');
+    const load = (k, cacheK, path, field) => { if (o[cacheK] !== k) { o[cacheK] = k; o[field] = null; api(path).then(v => { if (K.ov === o && o[cacheK] === k) { o[field] = v; drawOv(); } }).catch(err => { o.err = err.message; drawOv(); }); } };
+    load(tk, 'tk', '/team' + (o.season ? '?season=' + encodeURIComponent(o.season) : ''), 'td');
+    load(ak, 'ak', '/awards' + (o.month ? '?month=' + o.month : ''), 'ad');
+    if (!o.td || !o.ad) return o.err ? frame('Team & Awards', null, errBox()) : loading('Team & Awards');
+    const tm = vTeam(o.td), aw = vAwards(o.ad), td = o.td;
+    let h = teamStrip(td);
+    h += `<div class="kpi-card"><h4>Badges around the team</h4>${td.badges.length ? `<div class="pf-trophies">${td.badges.map(p => `<div class="pf-trophy won"><div class="t">🎖️</div><b>${H(p.name)}</b><span>${p.badges.map(H).join(' · ')}</span></div>`).join('')}</div>` : '<div class="kpi-empty">No badges yet. The first Clean Streak or Spotter badge shows up here.</div>'}</div>`;
+    if (td.isOwner) h += `<details class="pf-more"><summary>Set the team goal and reward</summary><div class="pf-more-in">${tm.h}</div></details>`;
+    return frame('Team & Awards', null, errBox() + h + `<div class="kpi-row" style="margin-top:8px"><h3 class="pf-sec">🏆 Awards</h3><span style="flex:1"></span>${aw.sel}</div>` + aw.h, tm.sel);
   }
 
   /* ----- My Season ----- */
@@ -750,34 +862,8 @@
       return `<div class="${x.done ? 'done' : ''}"><div class="ln"><b>${x.done ? '★ ' : ''}${H(x.l)}</b><span class="kpi-sub">${num(Math.min(x.have, x.need))} of ${num(x.need)}</span></div><div class="kpi-bar"><i style="width:${p}%"></i></div><div class="kpi-sub">${x.done ? 'Done' : num(r2(x.need - x.have)) + ' more ' + H(x.unit)}${x.note ? ' · ' + H(x.note) : ''}</div></div>`; }).join('')}</div></div>`;
   }
   const r2 = v => Math.round(v * 100) / 100;
-  function vSeason() {
-    const o = K.ov; o.who = o.who || myId();
-    if (!K.roster && !o.rl) { o.rl = 1; api('/roster').then(r => { K.roster = r; drawOv(); }).catch(() => {}); }
-    const d = fetchOnce('season:' + o.who, '/season?who=' + encodeURIComponent(o.who || ''));
-    const ro = K.roster;
-    const picker = ro && (ro.isManager || o.who !== ro.me) ? `<select data-kpi-who aria-label="Person">${ro.people.filter(p => p.active !== false && (ro.isOwner || p.manager === ro.me || p.email === ro.me || p.email === o.who)).map(p => `<option value="${H(p.email)}" ${p.email === o.who ? 'selected' : ''}>${H(p.name)}${p.email === ro.me ? ' (you)' : ''}</option>`).join('')}</select>` : '';
-    if (!d) return o.err ? frame('My Season', null, errBox(), picker) : loading('My Season');
-    if (d.director) return frame('My Season' + (d.isMe ? '' : ': ' + d.name), null, errBox() + vDirector(d), picker);
-    const bs = d.goalSeason, w = d.window, wk = d.weekly, T = bs.totals, W = w.totals;
-    const priv = `<div class="kpi-priv">🔒 Private to ${d.isMe ? 'you' : H(d.name)} and ${d.isMe ? 'your' : 'their'} manager. Criticals never change points or awards.</div>`;
-    let h = priv;
-    // The week: goal bar, bests, what is next, the last 8 weeks
-    if (d.game && d.game.week.target) h += weekHero(d);
-    if (d.game) h += weekTiles(d) + `<div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${weekHistory(d)}${nextUp(d)}</div>`;
-    // Season units against the season goal. No money is shown: bonuses are the Director's call.
-    h += `<div class="kpi-grid">`;
-    if (bs.goal) {
-      const p = Math.min(100, Math.round(T.units / Math.max(1, bs.goal.target) * 100));
-      h += `<div class="kpi-card"><h4>${H(bs.label)} units${bs.ended ? ' (final)' : ''}</h4><div class="kpi-big">${num(T.units)} <span class="kpi-sub">of ${num(bs.goal.target)}</span></div>
-        <div class="kpi-bar gold"><i style="width:${p}%"></i></div><div class="kpi-sub">${T.units >= bs.goal.target ? `Season goal reached${bs.goal.over ? `, ${num(bs.goal.over)} over` : ''}` : `${num(bs.goal.target - T.units)} to go to the season goal`}</div></div>`;
-    } else h += `<div class="kpi-card"><h4>${H(bs.label)}</h4><div class="kpi-big">${num(T.units)} units</div><div class="kpi-sub">No season units goal for this level.</div></div>`;
-    h += `<div class="kpi-card"><h4>Season points</h4><div class="kpi-big">${num(T.points)}</div><div class="kpi-sub">Units × quality: clean 1.25, 1–2 Standard 1.0, 3+ Standard 0.6${w.kind === 'off' ? `. ${H(w.label)} so far: ${num(W.points)}` : ''}</div></div>`;
-    h += `</div><div class="kpi-grid">`;
-    h += `<div class="kpi-card"><h4>Clean rate</h4><div class="kpi-big">${pct(T.cleanRate)}</div><div class="kpi-sub">${T.clean} of ${T.graded} graded returns with no Standard errors in Round 1</div></div>`;
-    h += `<div class="kpi-card"><h4>Standard errors per return</h4><div class="kpi-big">${num(T.stdPerReturn)}</div><div class="kpi-sub">${T.std} Standard errors in Round 1</div></div>`;
-    h += `<div class="kpi-card"><h4>Review rounds</h4><div class="kpi-big">${num(T.avgRounds)}</div><div class="kpi-sub">Average per return</div></div>`;
-    h += `<div class="kpi-card"><h4>Cycle time</h4><div class="kpi-big">${num(T.avgCycle, 1)}</div><div class="kpi-sub">Business days, prep start to Review 1</div></div>`;
-    h += `</div>`;
+  function seasonDetails(d) {
+    let h = '';
     if (d.reviewGrade) h += reviewGradeCard(d);
     if (d.afterDelivery) h += afterSeasonCard(d.afterDelivery, 'Changes after delivery, as signer', d.isMe, d.canEdit);
     if (d.afterAsPreparer) h += afterSeasonCard(d.afterAsPreparer, 'Changes after delivery, as preparer', d.isMe, d.canEdit);
@@ -791,7 +877,7 @@
     // Scoresheet
     h += `<div class="kpi-card"><h4>Scoresheet</h4><div class="kpi-sub" style="margin-bottom:6px">Critical review notes and our-error changes after delivery. For coaching; not points.</div>${d.scoresheet.length ? `<table class="kpi-tbl"><tbody>${d.scoresheet.map(x => `<tr><td style="white-space:nowrap">${day(x.at)}</td><td><span class="pill red">${H(x.kind)}</span></td><td>${H(x.client)}</td><td class="kpi-note">${H(x.text)}${x.reason ? `<div class="kpi-sub">${H(x.reason)}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="kpi-empty">Nothing on the scoresheet.</div>'}</div>`;
     h += `<div class="kpi-card"><h4>Planning flags</h4>${d.flags.length ? `<table class="kpi-tbl"><tbody>${d.flags.map(f => `<tr><td style="white-space:nowrap">${day(f.at)}</td><td>${H(f.client)}</td><td class="kpi-note">${H(f.note)}</td><td>${f.valid === null || f.valid === undefined ? '<span class="pill grey">Waiting</span>' : f.valid ? `<span class="pill green">Valid</span> ${f.converted === true ? '<span class="pill green">Converted</span>' : f.converted === false ? '<span class="pill grey">Not converted</span>' : ''}` : '<span class="pill grey">Not valid</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="kpi-empty">No flags yet. Use Flag Planning Opp on any return.</div>'}</div>`;
-    return frame('My Season' + (d.isMe ? '' : ': ' + d.name), null, errBox() + h, picker);
+    return h;
   }
   function gradesCard(d) {
     const ed = d.canEdit;
@@ -850,9 +936,9 @@
   HANDLERS['strat-sign'] = b => { const s = document.getElementById('kpi-strat'); if (!s) return; api('/strategy', { who: b.dataset.v, n: Number(s.value) }).then(() => { say('Strategy signed off'); refresh(); }).catch(err => say(err.message)); };
 
   /* ----- Team ----- */
-  function vTeam() {
+  function vTeam(dIn) {
     const o = K.ov;
-    const d = fetchOnce('team:' + (o.season || ''), '/team' + (o.season ? '?season=' + encodeURIComponent(o.season) : ''));
+    const d = dIn || fetchOnce('team:' + (o.season || ''), '/team' + (o.season ? '?season=' + encodeURIComponent(o.season) : ''));
     if (!d) return o.err ? frame('Team', null, errBox()) : loading('Team');
     const sel = `<select data-kpi-season aria-label="Season">${d.seasons.map(s => `<option value="${H(s.key)}" ${s.key === d.season.key ? 'selected' : ''}>${H(s.label)}</option>`).join('')}</select>`;
     const g = d.goal;
@@ -866,16 +952,17 @@
     const top = (t, list, f) => `<div class="kpi-card"><h4>${t}</h4>${list.length ? list.map((x, i) => `<div class="kpi-row" style="justify-content:space-between;padding:4px 0"><span>${['🥇', '🥈', '🥉'][i]} ${H(x.name)}</span><b>${f(x)}</b></div>`).join('') : '<div class="kpi-empty">Nobody yet.</div>'}</div>`;
     h += `<div class="kpi-grid">${top('Top 3 by season points', d.topPoints, x => num(x.points))}${top('Top 3 clean streaks', d.topStreaks, x => x.streak + ' in a row')}</div>`;
     h += `<div class="kpi-card"><h4>Badges</h4>${d.badges.length ? d.badges.map(p => `<div style="padding:4px 0"><b>${H(p.name)}</b> <span class="kpi-sub">${p.badges.map(H).join(' · ')}</span></div>`).join('') : '<div class="kpi-empty">No badges yet.</div>'}</div>`;
-    h += `<div class="kpi-sub">Everyone at Stratvian sees this page. Personal numbers stay in My Season.</div>`;
+    h += `<div class="kpi-sub">Everyone at Stratvian sees this page. Personal numbers stay in My Performance.</div>`;
+    if (dIn) return { h, sel };
     return frame('Team', null, errBox() + h, sel);
   }
   HANDLERS['goal-save'] = b => api('/settings', { season: b.dataset.v, units: (document.getElementById('kpi-gu') || {}).value, clean: (document.getElementById('kpi-gc') || {}).value, reward: (document.getElementById('kpi-gr') || {}).value })
     .then(() => { say('Team goal saved'); refresh(); }).catch(err => say(err.message));
 
   /* ----- Awards ----- */
-  function vAwards() {
+  function vAwards(dIn) {
     const o = K.ov;
-    const d = fetchOnce('awards:' + (o.month || ''), '/awards' + (o.month ? '?month=' + o.month : ''));
+    const d = dIn || fetchOnce('awards:' + (o.month || ''), '/awards' + (o.month ? '?month=' + o.month : ''));
     if (!d) return o.err ? frame('Awards', null, errBox()) : loading('Awards');
     const ml = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const sel = d.months.length ? `<select data-kpi-month aria-label="Month">${d.months.map(m => `<option value="${m}" ${m === d.month ? 'selected' : ''}>${ml(m)}</option>`).join('')}</select>` : '';
@@ -888,6 +975,7 @@
     }
     h += `<div class="kpi-card kpi-award"><div class="tro">🏆</div><div><h4>Preparer of the Year ${H(d.poty.year)}</h4><div class="kpi-big" style="font-size:20px">${d.poty.winner ? H(d.poty.winner.name) : '<span class="kpi-sub">No award for ' + H(d.poty.year) + '</span>'}</div><div class="kpi-sub">Most monthly awards; the year's score breaks a tie.</div>
       ${d.potyToDate ? `<div class="kpi-sub" style="margin-top:6px">Only you see this: ${H(d.potyToDate.year)} so far, ${d.potyToDate.leader ? H(d.potyToDate.leader.name) + ' leads with ' + d.potyToDate.leader.wins + ' award' + (d.potyToDate.leader.wins === 1 ? '' : 's') : 'no awards yet'}.</div>` : ''}</div></div>`;
+    if (dIn) return { h, sel };
     return frame('Awards', null, errBox() + h, sel);
   }
 

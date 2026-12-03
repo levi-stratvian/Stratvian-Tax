@@ -82,8 +82,10 @@
   'use strict';
   var U = window.CURRENT_USER || {};
   var reviewer = U.role === 'Owner' || U.role === 'Admin';
-  var VIEWS = [['home', '🏠', 'Home'], ['season', '⭐', 'My Season'], ['team', '🤝', 'Team'], ['awards', '🏆', 'Awards']]
-    .concat(reviewer ? [['pod', '📊', 'Pod & Firm'], ['queue', '📝', 'Manager Queue']] : []);
+  // Few pages: My Performance (charts first), Team & Awards, and for reviewers their pods and queue.
+  var VIEWS = [['season', '📈', 'My Performance'], ['team', '🏆', 'Team & Awards']]
+    .concat(reviewer ? [['pod', '📊', 'Pods'], ['queue', '📝', 'Manager Queue']] : []);
+  var ALIAS = { home: 'season', awards: 'team' };
   var toastT = null;
   function toast(m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove('on'); }, 2600); }
   // What the staff-scoring screens expect from the page around them.
@@ -92,7 +94,9 @@
   window.KPI_CTX = { isReviewer: reviewer, meId: U.email, UI: { view: 'performance' }, S: {}, schedule: function () { if (window.KPI && window.KPI.refresh) window.KPI.refresh(); }, toast: toast, icon: function () { return ''; } };
   window.KPI_PAGE = { main: document.getElementById('main'), onView: function (v) {
     document.querySelectorAll('nav [data-view]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === v); });
-    var h = v === 'home' ? '' : '#' + v;
+    v = ALIAS[v] || v;
+    document.querySelectorAll('nav [data-view]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === v); });
+    var h = v === 'season' ? '' : '#' + v;
     if (location.hash !== h) history.replaceState(null, '', location.pathname + h);
     window.scrollTo(0, 0);
   } };
@@ -101,11 +105,11 @@
     (U.role === 'Owner' || U.role === 'Admin' ? '<a href="/admin#scoring"><span class="em">⚙️</span>Roster &amp; goals</a>' : '');
   document.getElementById('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b && window.KPI) window.KPI.open(b.getAttribute('data-view')); });
   function start() {
-    var v = (location.hash || '').slice(1);
-    if (!VIEWS.some(function (x) { return x[0] === v; })) v = 'home';
+    var v = (location.hash || '').slice(1); v = ALIAS[v] || v;
+    if (!VIEWS.some(function (x) { return x[0] === v; })) v = 'season';
     window.KPI.open(v);
   }
-  window.addEventListener('hashchange', function () { var v = location.hash.slice(1) || 'home'; if (window.KPI && VIEWS.some(function (x) { return x[0] === v; })) window.KPI.open(v); });
+  window.addEventListener('hashchange', function () { var v = location.hash.slice(1) || 'season'; v = ALIAS[v] || v; if (window.KPI && VIEWS.some(function (x) { return x[0] === v; })) window.KPI.open(v); });
   var rules = document.createElement('script'); rules.src = '/workpapers/kpi-rules.js?v=__V__';
   rules.onload = function () { var k = document.createElement('script'); k.src = '/workpapers/kpi.js?v=__V__'; k.onload = start; document.body.appendChild(k); };
   document.body.appendChild(rules);

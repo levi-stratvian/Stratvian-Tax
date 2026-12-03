@@ -790,7 +790,14 @@ function makeKpi({ store, access, callClaude, clock, taxdome }) {
       weeks.push({ from, to, units: r2(mine.filter(r => R.inRange(r.firstPrepSignAt, from, to)).reduce((a, r) => a + (Number(r.units) || 0), 0)) });
     }
     const awards = allAwards(D);
-    const game = R.weekGame(mine, st.level, t, 8);
+    const game = R.weekGame(mine, st.level, t, 12);
+    // The last 6 months for the charts: units, points and quality by the month of the preparer sign-off.
+    const trend = [];
+    for (let i = 5; i >= 0; i--) {
+      const d0 = new Date(Date.parse(String(t).slice(0, 7) + '-15T12:00:00Z')); d0.setUTCMonth(d0.getUTCMonth() - i);
+      const m = d0.toISOString().slice(0, 7), tt = R.totals(mine.filter(r => R.monthOf(r.firstPrepSignAt) === m), D.grades);
+      trend.push({ month: m, units: tt.units, points: tt.points, graded: tt.graded, clean: tt.clean, std: tt.std, crit: tt.crit, cleanRate: tt.cleanRate });
+    }
     const streak = R.streaks(mine, D.grades);
     const myBadges = badgesFor(who, D, awards);
     const vis = await visibleIds(req.user);
@@ -806,7 +813,7 @@ function makeKpi({ store, access, callClaude, clock, taxdome }) {
       window: Object.assign({}, win, { totals: winT }),
       goalSeason: Object.assign({}, bs, { totals: bsT, goal: R.seasonGoal(st.level, bs.kind, bsT.units), ended: String(t).slice(0, 10) > bs.to }),
       weekly: { weeks, rolling: r2(weeks.reduce((a, w) => a + w.units, 0) / 4), target: R.weeklyTarget(st.level, t) },
-      game,
+      game, trend,
       nextUp: nextUpFor(who, D, game, myBadges, streak),
       streak,
       badges: myBadges,

@@ -133,7 +133,8 @@ test('performance: its own page for Workpapers users, with the scoring screens l
   assert.match(r.text, /\/workpapers\/kpi\.js/);
   assert.match(r.text, /window\.CURRENT_USER/);
   const js = await get('/workpapers/kpi.js');
-  assert.match(js.text, /function vHome\(\)/);
+  assert.match(js.text, /function vMine\(\)/);
+  assert.match(js.text, /function weekChart\(/);
   // The Workpapers sidebar keeps one way in, and no TaxDome Jobs.
   assert.match(js.text, /data-v="perf"/);
   assert.doesNotMatch(js.text, /TDX\.nav\(/);
