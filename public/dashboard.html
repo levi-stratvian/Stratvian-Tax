@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratvian Tax · Tax Compliance Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+<!--BOOT-->
+<script src="/apps-menu.js?v=__V__"></script>
+<link rel="stylesheet" href="/stratvian-theme.css?v=__V__">
+<style>
+  :root{--forest:#173f36;--ink:#1b2a24;--muted:#5f6e66;--line:#e1e6e4;--line-2:#ece9df;--bg:#f7f6f1;--card:#fff;--red:#b42318;--amber:#8a5a12;
+    --s0:#c4ccc7;--s1:#e0b84f;--s2:#2c6e8f;--s3:#3f8f6b;--s4:#173f36}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+  .shell{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+  aside{background:var(--forest);color:#d7e0dc;padding:14px 12px;position:sticky;top:0;height:100vh;overflow:auto}
+  .nav-label{font:700 10px Inter;letter-spacing:.16em;text-transform:uppercase;color:#9fb3ac;margin:18px 8px 6px}
+  .fld{display:block;margin:0 6px 10px}
+  .fld span{display:block;font-size:11.5px;color:#9fb3ac;margin-bottom:3px}
+  .fld select{width:100%;font:inherit;font-size:13px;padding:7px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#1e564a;color:#fff}
+  .side-note{font-size:11.5px;color:#9fb3ac;margin:14px 8px 0;line-height:1.5}
+  .side-btn{margin:6px 6px 0;width:calc(100% - 12px);font:600 12.5px Inter;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#d7e0dc;cursor:pointer}
+  .side-btn:hover{border-color:#e3c97a;color:#e3c97a}
+  main{padding:26px 32px 60px;max-width:1240px;min-width:0}
+  h1{font:700 24px "Plus Jakarta Sans",Inter,sans-serif;margin:0 0 4px;color:var(--forest)}
+  .lede{color:var(--muted);margin:0 0 18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px;min-width:0}
+  .card h2{font:700 15.5px "Plus Jakarta Sans",Inter,sans-serif;margin:0 0 4px}
+  .card .sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+  .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
+  .tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .tile .k{font-size:12px;color:var(--muted);font-weight:600}
+  .tile .v{font:700 26px "Plus Jakarta Sans",Inter,sans-serif;color:var(--forest);margin-top:2px;font-variant-numeric:tabular-nums}
+  .tile .d{font-size:12px;color:var(--muted)}
+  .tile.warn .v{color:var(--red)}
+  .bar{display:flex;height:18px;border-radius:9px;overflow:hidden;background:#eef1ef;gap:2px}
+  .bar i{display:block;height:100%}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12.5px;color:var(--muted)}
+  .legend b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:16px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:11.5px;color:#fff;background:var(--forest);font-weight:700;padding:8px 10px;white-space:nowrap}th:first-child{border-top-left-radius:8px}th:last-child{border-top-right-radius:8px}
+  th.n,td.n{text-align:right;font-variant-numeric:tabular-nums}
+  td{padding:8px 10px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+  tr.click{cursor:pointer}tr.click:hover td{background:#f6f8f6}tr.sel td{background:#eef4f0}
+  .pill{display:inline-block;font:700 11px Inter;padding:2px 8px;border-radius:20px;background:#eef2ef;color:var(--muted);white-space:nowrap}
+  .pill.red{background:#fde8e6;color:var(--red)}.pill.amber{background:#fdf3e0;color:var(--amber)}
+  .stage{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap}
+  .mini{display:flex;height:8px;border-radius:4px;overflow:hidden;background:#eef1ef;min-width:90px}
+  .mini i{display:block;height:100%}
+  .muted{color:var(--muted)}.empty{color:var(--muted);padding:6px 0}
+  .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .tools input{font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;min-width:220px}
+  .chip{font:600 12px Inter;padding:5px 10px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+  .chip.on{background:var(--forest);border-color:var(--forest);color:#fff}
+  .dl{display:grid;grid-template-columns:auto 1fr auto;gap:4px 14px;align-items:center;font-size:13px}
+  .dl .when{font-weight:700;font-variant-numeric:tabular-nums}
+  .banner{padding:10px 12px;border-radius:10px;background:#e8f1f7;color:#1f4f6b;margin-bottom:12px;font-size:13px}
+  .scroll{overflow-x:auto}
+  @media (max-width:1100px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.two{grid-template-columns:1fr}}
+  @media (max-width:820px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:18px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div id="brand"></div>
+    <div id="appsMenu"></div>
+    <div class="nav-label">Show</div>
+    <label class="fld"><span>Tax year</span><select id="fYear"></select></label>
+    <label class="fld"><span>Return group</span><select id="fGroup"></select></label>
+    <label class="fld"><span>Preparer</span><select id="fPrep"><option value="">Everyone</option></select></label>
+    <button class="side-btn" id="refresh" type="button">Refresh</button>
+    <div class="side-note">From Workpapers (status, sign-offs, staff scoring) and, once it's connected, TaxDome. Due dates are the federal ones, moved off weekends.</div>
+  </aside>
+  <main id="main"><div class="empty">Loading…</div></main>
+</div>
+<script>
+(function () {
+  'use strict';
+  if (window.StratvianApps) { document.getElementById('brand').innerHTML = window.StratvianApps.brand('Tax'); window.StratvianApps.mount(document.getElementById('appsMenu'), 'dash'); }
+  var COLORS = { 'Not started': 'var(--s0)', 'In prep': 'var(--s1)', 'In review': 'var(--s2)', 'Signed off': 'var(--s3)', 'Delivered': 'var(--s4)' };
+  var D = null, prep = '', stageFilter = '', q = '';
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var fmtDate = function (d) { if (!d) return '–'; var t = new Date(d + 'T12:00:00'); return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+  var num = function (v, dp) { return v == null ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: dp == null ? 1 : dp }); };
+  var pct = function (a, b) { return b ? Math.round(a / b * 100) + '%' : '–'; };
+
+  async function load(refresh) {
+    var p = new URLSearchParams();
+    if ($('fYear').value) p.set('year', $('fYear').value);
+    if ($('fGroup').value) p.set('group', $('fGroup').value);
+    if (refresh) p.set('refresh', '1');
+    try {
+      var r = await fetch('/api/dashboard?' + p.toString(), { credentials: 'same-origin' });
+      var j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'The dashboard couldn’t be loaded.');
+      D = j; filters(); render();
+    } catch (e) { $('main').innerHTML = '<div class="card"><b>Couldn’t load the dashboard.</b><p class="muted">' + esc(e.message) + '</p></div>'; }
+  }
+  function filters() {
+    $('fYear').innerHTML = (D.years.length ? D.years : ['']).map(function (y) { return '<option value="' + esc(y) + '"' + (y === D.year ? ' selected' : '') + '>' + (y || 'No returns yet') + '</option>'; }).join('');
+    $('fGroup').innerHTML = '<option value="">All my groups</option>' + D.groups.map(function (g) { return '<option value="' + g.key + '"' + (g.key === D.group ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('');
+    var opts = D.byPreparer.map(function (p) { return '<option value="' + esc(p.key || '-') + '"' + ((p.key || '-') === prep ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('');
+    if (prep && !D.byPreparer.some(function (p) { return (p.key || '-') === prep; })) prep = '';
+    $('fPrep').innerHTML = '<option value="">Everyone</option>' + opts;
+    $('fPrep').value = prep;
+  }
+  function stageBar(stages, total, cls) {
+    if (!total) return '<div class="' + (cls || 'bar') + '"></div>';
+    return '<div class="' + (cls || 'bar') + '">' + D.stages.map(function (s) { var n = stages[s] || 0; return n ? '<i style="width:' + (n / total * 100) + '%;background:' + COLORS[s] + '" title="' + esc(s + ': ' + n) + '"></i>' : ''; }).join('') + '</div>';
+  }
+  function stageTag(s) { return '<span class="stage"><span class="sw" style="background:' + COLORS[s] + '"></span>' + esc(s) + '</span>'; }
+  function flagTag(f) { return !f ? '' : '<span class="pill ' + (/Past/.test(f) ? 'red' : 'amber') + '">' + esc(f) + '</span>'; }
+
+  function render() {
+    var T = D.totals, rows = D.rows.filter(function (r) { return !prep || (r.preparer || '-') === prep; });
+    var sel = prep ? D.byPreparer.filter(function (p) { return (p.key || '-') === prep; })[0] : null;
+    var S = sel || T;
+    var groupName = D.group ? D.groups.filter(function (g) { return g.key === D.group; })[0].name : 'all your return groups';
+    var h = '<h1>Tax Compliance Dashboard</h1><p class="lede">Where every ' + esc(D.year || '') + ' return stands in ' + esc(groupName) + (sel ? ', for ' + esc(sel.name) : '') + '. As of ' + fmtDate(D.today) + '.</p>';
+    if (!D.year) { $('main').innerHTML = h + '<div class="card"><p class="empty">No returns in Workpapers yet. Client years show here as soon as they are created in Workpapers.</p></div>'; return; }
+
+    h += '<div class="tiles">' +
+      tile('Returns', num(S.total, 0), num(S.units) + ' units') +
+      tile('Done', num(S.done, 0), (S.pctDone == null ? '–' : S.pctDone + '%') + ' signed off or delivered') +
+      tile('In review', num(S.stages['In review'], 0), pct(S.stages['In review'], S.total) + ' of returns') +
+      tile('In prep', num(S.stages['In prep'], 0), pct(S.stages['In prep'], S.total) + ' of returns') +
+      tile('Not started', num(S.stages['Not started'], 0), pct(S.stages['Not started'], S.total) + ' of returns') +
+      tile('Needs attention', num(S.attention, 0), 'Past due or due within 14 days', S.attention > 0) + '</div>';
+
+    h += '<div class="card"><h2>Progress</h2><p class="sub">Returns by stage. Done is Signed off plus Delivered (the reviewer’s final sign-off).</p>' + stageBar(S.stages, S.total) +
+      '<div class="legend">' + D.stages.map(function (s) { return '<span><span class="sw" style="background:' + COLORS[s] + '"></span>' + esc(s) + ' <b>' + num(S.stages[s] || 0, 0) + '</b></span>'; }).join('') +
+      '<span>Average cycle <b>' + num(S.avgCycle) + '</b> business days</span><span>Average review rounds <b>' + num(S.avgRounds) + '</b></span></div></div>';
+
+    var att = D.attention.filter(function (r) { return !prep || (r.preparer || '-') === prep; });
+    h += '<div class="two"><div class="card"><h2>Coming deadlines</h2><p class="sub">The next federal due date for returns still open.</p>' +
+      (D.deadlines.length ? '<div class="dl">' + D.deadlines.map(function (d) {
+        return '<span class="when">' + fmtDate(d.date) + '</span><span>' + esc(d.kind) + ' due · ' + esc(d.forms.join(', ')) + ' <span class="muted">(' + (d.daysLeft === 0 ? 'today' : 'in ' + d.daysLeft + ' days') + ')</span></span><b>' + d.open + ' open</b>';
+      }).join('') + '</div>' : '<p class="empty">No open returns have a due date ahead. Returns past their extended due date are under Needs attention.</p>') + '</div>' +
+      '<div class="card"><h2>Needs attention</h2><p class="sub">Open returns past their extended due date, due within 14 days, or past their planned filing date.</p>' +
+      (att.length ? '<div class="scroll"><table><thead><tr><th>Client</th><th>Form</th><th>Stage</th><th>Preparer</th><th>Next due</th><th></th></tr></thead><tbody>' + att.map(function (r) {
+        return '<tr><td>' + esc(r.client) + '</td><td>' + esc(r.form) + '</td><td>' + stageTag(r.stage) + '</td><td>' + esc(r.preparerName || '–') + '</td><td>' + (r.next ? fmtDate(r.next.date) + ' <span class="muted">' + esc(r.next.kind.toLowerCase()) + '</span>' : '–') + '</td><td>' + flagTag(r.flag) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="empty">Nothing needs attention.</p>') + '</div></div>';
+
+    h += '<div class="card"><h2>By preparer</h2><p class="sub">Click a row to see only that preparer’s returns. The preparer is whoever signed off as preparer, or started prep.</p><div class="scroll"><table><thead><tr><th>Preparer</th><th class="n">Returns</th><th>Progress</th>' +
+      D.stages.map(function (s) { return '<th class="n">' + esc(s) + '</th>'; }).join('') + '<th class="n">Done</th><th class="n">Units</th><th class="n">Avg cycle</th><th class="n">Avg rounds</th><th class="n">Attention</th></tr></thead><tbody>' +
+      D.byPreparer.map(function (p) {
+        return '<tr class="click' + ((p.key || '-') === prep ? ' sel' : '') + '" data-prep="' + esc(p.key || '-') + '"><td><b>' + esc(p.name) + '</b></td><td class="n">' + p.total + '</td><td>' + stageBar(p.stages, p.total, 'mini') + '</td>' +
+          D.stages.map(function (s) { return '<td class="n">' + (p.stages[s] || '<span class="muted">0</span>') + '</td>'; }).join('') +
+          '<td class="n">' + (p.pctDone == null ? '–' : p.pctDone + '%') + '</td><td class="n">' + num(p.unitsDone) + ' / ' + num(p.units) + '</td><td class="n">' + num(p.avgCycle) + '</td><td class="n">' + num(p.avgRounds) + '</td><td class="n">' + (p.attention ? '<span class="pill red">' + p.attention + '</span>' : '<span class="muted">0</span>') + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+
+    h += '<div class="two"><div class="card"><h2>By return type</h2><p class="sub">' + (prep ? 'Whole team, not only the preparer picked.' : 'Every preparer.') + '</p><table><thead><tr><th>Form</th><th class="n">Returns</th><th>Progress</th><th class="n">Done</th></tr></thead><tbody>' +
+      D.byForm.map(function (f) { return '<tr><td><b>' + esc(f.name) + '</b></td><td class="n">' + f.total + '</td><td>' + stageBar(f.stages, f.total, 'mini') + '</td><td class="n">' + (f.pctDone == null ? '–' : f.pctDone + '%') + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' + taxdomeCard() + '</div>';
+
+    var shown = rows.filter(function (r) { return (!stageFilter || r.stage === stageFilter) && (!q || r.client.toLowerCase().indexOf(q) >= 0); });
+    h += '<div class="card"><h2>All returns</h2><p class="sub">' + shown.length + ' of ' + rows.length + ' shown.</p><div class="tools"><input id="q" type="search" placeholder="Find a client" value="' + esc(q) + '">' +
+      ['', ].concat(D.stages).map(function (s) { return '<button type="button" class="chip' + (s === stageFilter ? ' on' : '') + '" data-stage="' + esc(s) + '">' + (s || 'Every stage') + '</button>'; }).join('') + '</div>' +
+      (shown.length ? '<div class="scroll"><table><thead><tr><th>Client</th><th>Form</th><th>Group</th><th>Stage</th><th>Preparer</th><th>Reviewer</th><th class="n">Units</th><th class="n">Rounds</th><th>Original due</th><th>Extended due</th><th></th></tr></thead><tbody>' + shown.map(function (r) {
+        return '<tr><td>' + esc(r.client) + '</td><td>' + esc(r.form) + '</td><td class="muted">' + esc(r.groupName) + '</td><td>' + stageTag(r.stage) + '</td><td>' + esc(r.preparerName || '–') + '</td><td>' + esc(r.reviewerName || '–') + '</td><td class="n">' + num(r.units) + '</td><td class="n">' + num(r.rounds, 0) + '</td><td>' + fmtDate(r.due.original) + '</td><td>' + fmtDate(r.due.extended) + '</td><td>' + flagTag(r.flag) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="empty">No returns match.</p>') + '</div>';
+
+    $('main').innerHTML = h;
+    var qi = $('q'); if (qi) qi.addEventListener('input', function () { q = qi.value.trim().toLowerCase(); var pos = qi.selectionStart; render(); var n = $('q'); n.focus(); n.setSelectionRange(pos, pos); });
+  }
+  function tile(k, v, d, warn) { return '<div class="tile' + (warn ? ' warn' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="d">' + esc(d) + '</div></div>'; }
+  function taxdomeCard() {
+    var t = D.taxdome;
+    if (!t.configured) return '<div class="card"><h2>TaxDome jobs</h2><p class="sub">Open jobs by pipeline stage.</p><div class="banner">TaxDome isn’t connected yet. An owner adds the TaxDome key, then tests it in Admin &gt; TaxDome.</div></div>';
+    return '<div class="card"><h2>TaxDome jobs</h2><p class="sub">' + (t.scope === 'firm' ? 'Every open job in the firm.' : 'Open jobs assigned to you.') + ' ' + t.open + ' open, ' + t.overdue + ' overdue.' + (t.at ? ' Read ' + new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.' : '') + '</p>' +
+      (t.error ? '<div class="banner">' + esc(t.error) + '</div>' : '') +
+      (t.byStage.length ? '<table><thead><tr><th>Pipeline</th><th>Stage</th><th class="n">Open</th><th class="n">Overdue</th></tr></thead><tbody>' + t.byStage.map(function (s) {
+        return '<tr><td class="muted">' + esc(s.pipeline) + '</td><td>' + esc(s.stage) + '</td><td class="n">' + s.open + '</td><td class="n">' + (s.overdue ? '<span class="pill red">' + s.overdue + '</span>' : '<span class="muted">0</span>') + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<p class="empty">No open jobs.</p>') + '</div>';
+  }
+
+  document.addEventListener('click', function (e) {
+    var tr = e.target.closest && e.target.closest('tr[data-prep]');
+    if (tr) { var k = tr.getAttribute('data-prep'); prep = prep === k ? '' : k; $('fPrep').value = prep; render(); return; }
+    var c = e.target.closest && e.target.closest('[data-stage]');
+    if (c) { stageFilter = c.getAttribute('data-stage'); render(); }
+  });
+  $('fYear').addEventListener('change', function () { load(); });
+  $('fGroup').addEventListener('change', function () { load(); });
+  $('fPrep').addEventListener('change', function () { prep = $('fPrep').value; render(); });
+  $('refresh').addEventListener('click', function () { load(true); });
+  load();
+})();
+</script>
+</body>
+</html>

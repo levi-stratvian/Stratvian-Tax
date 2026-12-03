@@ -6,7 +6,11 @@
      Admin (/admin: firm users, app access, staff scoring roster, firm settings, setup) shows to
        Owners and Admins. It is its own page, shared by every app.
      Stratvian Leadership shows to Owners (the Leadership group) and is "Soon" until it is built.
-     Document Vault and Tax Compliance Dashboard show to everyone as "Soon" until they are built.
+     Document Vault opens the client files in Google Drive (09_TAX VAULT) in a new tab, through
+       /vault, which picks the right Drive folder for the person. Tax Compliance Dashboard is
+       /dashboard. Both show to everyone with a role.
+   The panel is placed with position:fixed under the button, so a sidebar that scrolls (and so
+   clips anything wider than itself) can't cut it off.
    A page can set StratvianApps.beforeLeave = async () => {...} to save before switching. */
 (function () {
   'use strict';
@@ -22,8 +26,8 @@
     { key: 'planner', name: 'Tax Plans', sub: 'Projections and scenarios', url: '/', color: '#173f36' },
     { key: 'workpapers', name: 'Workpapers', sub: 'Prep, review, sign-off', url: '/workpapers', color: '#2c6e8f' },
     { key: 'leadership', name: 'Stratvian Leadership', sub: 'Firm KPIs and lane results', soon: true, leaders: true, color: '#b7791f' },
-    { key: 'vault', name: 'Document Vault', sub: 'Client documents in one place', soon: true, all: true, color: '#7a5c3e' },
-    { key: 'dash', name: 'Tax Compliance Dashboard', sub: 'Where every return stands', soon: true, all: true, color: '#c1492f' },
+    { key: 'vault', name: 'Document Vault', sub: 'Client files in Google Drive', url: '/vault', newTab: true, all: true, color: '#7a5c3e' },
+    { key: 'dash', name: 'Tax Compliance Dashboard', sub: 'Where every return stands', url: '/dashboard', all: true, color: '#c1492f' },
     { key: 'admin', name: 'Admin', sub: 'Firm users, settings and setup', url: '/admin', admins: true, color: '#6a4c93' },
   ];
   var open = false;
@@ -75,6 +79,20 @@
   }
   function mount(el, current) { if (el) { el.innerHTML = html(current); el.hidden = false; } }
 
+  /* Puts the open panel just under its button, kept inside the window. */
+  function place() {
+    var w = document.querySelectorAll('[data-sa-wrap]');
+    for (var i = 0; i < w.length; i++) {
+      var m = w[i].querySelector('.sa-panel'), b = w[i].querySelector('[data-sa-toggle]');
+      if (!m || !b || m.hidden) continue;
+      var r = b.getBoundingClientRect(), vw = window.innerWidth || 1024, vh = window.innerHeight || 768;
+      var width = Math.min(300, vw - 24);
+      var left = Math.max(12, Math.min(r.left, vw - width - 12));
+      var top = r.bottom + 8, room = vh - top - 12;
+      if (room < 220 && r.top > room) { top = Math.max(12, r.top - 8 - Math.min(m.scrollHeight || 320, r.top - 20)); room = r.top - 20; }
+      m.style.left = left + 'px'; m.style.top = top + 'px'; m.style.width = width + 'px'; m.style.maxHeight = Math.max(160, room) + 'px';
+    }
+  }
   function setOpen(v) {
     open = v;
     var w = document.querySelectorAll('[data-sa-wrap]');
@@ -82,6 +100,7 @@
       var m = w[i].querySelector('.sa-panel'), b = w[i].querySelector('[data-sa-toggle]');
       if (m) m.hidden = !v; if (b) b.setAttribute('aria-expanded', String(v));
     }
+    if (v) place();
   }
   function atUrl(url) {
     var here = location.pathname.replace(/\/+$/, '') || '/', there = String(url).replace(/\/+$/, '') || '/';
@@ -91,6 +110,7 @@
     var a = APPS.filter(function (x) { return x.key === key; })[0];
     if (!a || a.soon) return;
     setOpen(false);
+    if (a.newTab) { window.open(a.url, '_blank', 'noopener'); return; }
     if (atUrl(a.url)) return;
     try { if (typeof window.StratvianApps.beforeLeave === 'function') await window.StratvianApps.beforeLeave(); } catch (e) { console.error(e); }
     location.href = a.url;
@@ -102,6 +122,10 @@
     if (open && !(e.target.closest && e.target.closest('[data-sa-wrap]'))) setOpen(false);
   }, true);
   document.addEventListener('keydown', function (e) { if (open && e.key === 'Escape') setOpen(false); });
+  if (window.addEventListener) {
+    window.addEventListener('resize', function () { if (open) place(); });
+    window.addEventListener('scroll', function () { if (open) place(); }, true);
+  }
 
   var css = '.sa-wrap{position:relative;margin:10px 0 4px}' +
     '.sa-btn{width:100%;display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 10px 6px 8px;border:1px solid #e2e8e3;border-radius:10px;background:#fbfcfb;cursor:pointer;text-align:left;font-family:Inter,system-ui,sans-serif;color:#1b2a24}' +
@@ -113,7 +137,7 @@
     '.sa-lab b{font:700 14px "Plus Jakarta Sans",Inter,sans-serif;color:#173f36;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.sa-chev{width:14px;height:14px;flex:none;stroke:#5f6e66;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}' +
     '.sa-btn[aria-expanded="true"] .sa-chev{transform:rotate(180deg)}' +
-    '.sa-panel{position:absolute;top:calc(100% + 8px);left:0;z-index:200;width:300px;max-width:calc(100vw - 24px);background:#fff;border:1px solid #e2e8e3;border-radius:16px;box-shadow:0 2px 6px rgba(0,0,0,.08),0 16px 40px rgba(23,63,54,.18);padding:12px 10px 10px}' +
+    '.sa-panel{position:fixed;top:60px;left:12px;z-index:1000;width:300px;max-width:calc(100vw - 24px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #e2e8e3;border-radius:16px;box-shadow:0 2px 6px rgba(0,0,0,.08),0 16px 40px rgba(23,63,54,.18);padding:12px 10px 10px}' +
     '.sa-head{font:600 12px Inter,system-ui,sans-serif;color:#5f6e66;padding:2px 8px 10px}' +
     '.sa-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}' +
     '.sa-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;min-height:92px;padding:12px 4px 10px;border:0;border-radius:12px;background:transparent;cursor:pointer;font-family:Inter,system-ui,sans-serif;color:#1b2a24;text-align:center}' +

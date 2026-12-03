@@ -21,7 +21,7 @@ const { canSeeGroup, RETURN_GROUPS } = require('../auth');
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER_MT = 'application/vnd.google-apps.folder';
-const FIELDS = 'id,name,mimeType,size,webViewLink,parents,trashed';
+const FIELDS = 'id,name,mimeType,size,webViewLink,parents,trashed,driveId';
 const MAX_DOWNLOAD = 30 * 1024 * 1024;
 
 const DEFAULT_ROOTS = {
@@ -235,7 +235,22 @@ function makeDrive({ roots, request, subject } = {}) {
     return out;
   }
 
-  return { tools, moveFolder, rootsFor, translateQuery, groupOfId, roots };
+  /** Document Vault: where Google Drive should open for this person. One return group: its folder.
+      Several: the 09_TAX VAULT shared drive itself, where Drive's own sharing decides which folders show. */
+  async function vaultUrl(user) {
+    const mine = RETURN_GROUPS.filter(g => canSeeGroup(user, g) && roots[g]);
+    const folder = id => 'https://drive.google.com/drive/folders/' + encodeURIComponent(id);
+    if (!mine.length) return null;
+    if (mine.length === 1) return folder(roots[mine[0]]);
+    try {
+      const f = await getMeta(roots.general || roots[mine[0]]);
+      const drive = f.driveId || (f.parents || [])[0];
+      if (drive) return folder(drive);
+    } catch (e) { /* fall back to the person's first folder */ }
+    return folder(roots[mine[0]]);
+  }
+
+  return { tools, moveFolder, rootsFor, translateQuery, groupOfId, roots, vaultUrl };
 }
 
 module.exports = { makeDrive, rootsFromEnv, ToolError, FOLDER_MT, DEFAULT_ROOTS };

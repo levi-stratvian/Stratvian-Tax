@@ -30,6 +30,17 @@ test('apps menu: Leadership is coming soon and the current app is marked', () =>
   assert.match(h, /<span class="sa-soon">Soon<\/span>/);
   assert.match(h, /data-sa-go="workpapers" aria-current="page"/);
   assert.match(h, /<span>Apps<\/span><b>Workpapers<\/b>/);
-  assert.match(h, /data-sa-go="vault" aria-disabled="true"/);
-  assert.match(h, /data-sa-go="dash" aria-disabled="true"/);
+  assert.doesNotMatch(h, /data-sa-go="vault" aria-disabled/);
+  assert.doesNotMatch(h, /data-sa-go="dash" aria-disabled/);
+});
+test('apps menu: Document Vault opens Google Drive in a new tab, the dashboard is its own page', () => {
+  const A = load({ role: 'Preparer' }).apps;
+  const v = A.find(a => a.key === 'vault'), d = A.find(a => a.key === 'dash');
+  assert.strictEqual(v.url, '/vault'); assert.strictEqual(v.newTab, true); assert.ok(!v.soon);
+  assert.strictEqual(d.url, '/dashboard'); assert.ok(!d.soon);
+});
+test('apps menu: the panel is fixed-position so a scrolling sidebar cannot clip it', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/apps-menu.js'), 'utf8');
+  assert.match(src, /\.sa-panel\{position:fixed/);
+  assert.match(src, /function place\(\)/);
 });

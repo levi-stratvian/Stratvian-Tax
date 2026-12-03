@@ -54,6 +54,18 @@ async function seed() {
   await wpStore.setDoc('workpapers/test-acme-2025', { lastName: '', firstName: '', businessName: 'Test Acme LLC', client: 'Test Acme LLC', taxYear: 2025,
     filingStatus: 'S Corporation (1120-S)', status: 'Not started', returnsPy: [], returnsCy: [], plannedFilingDate: '', address: {}, noPriorYear: true,
     priorYearReturn: '', sample: true, returnGroup: 'stratvian', createdBy: by, createdAt: at });
+  // Made-up returns for the Tax Compliance Dashboard (it leaves out practice files, so these aren't marked sample).
+  const people = ['prep@stratvian.com', 'aman@stratvian.com', 'dugan@stratvian.com', 'dan@stratvian.com'];
+  const forms = ['Married Filing Jointly', 'Single', 'S Corporation (1120-S)', 'Partnership (1065)', 'Head of Household', 'C Corporation (1120)'];
+  const sts = ['Not started', 'In prep', 'In prep', 'In review', 'Signed off', 'Signed off', 'Signed off'];
+  for (let i = 0; i < 28; i++) {
+    const id = 'test-dash-' + i + '-2025', fs = forms[i % forms.length], biz = /\(/.test(fs), st = sts[i % sts.length];
+    await wpStore.setDoc('workpapers/' + id, { lastName: biz ? '' : 'Test-Client' + (i + 1), firstName: biz ? '' : 'Alex', businessName: biz ? 'Test Company ' + (i + 1) + ' LLC' : '',
+      taxYear: 2025, filingStatus: fs, status: st, returnGroup: i % 9 === 0 ? 'stratvian' : 'general', createdBy: people[i % 4], createdAt: at, preparedBy: /Signed|review/.test(st) ? people[i % 4] : undefined });
+    if (st !== 'Not started') await wpStore.setDoc('kpiReturns/' + id, { wpId: id, preparer: people[i % 4], units: [1, 1.5, 2, 3][i % 4], cycleDays: 3 + (i % 6), review1At: /Signed|review/.test(st) ? at : undefined, sendBacks: i % 3 === 0 ? 1 : 0, events: [] });
+    if (st === 'Signed off' && i % 2 === 0) await wpStore.setDoc('data/reviewer/signoff/' + id, { by, at });
+  }
+  for (const [e, n] of [['prep@stratvian.com', 'Pat Preparer'], ['aman@stratvian.com', 'Aman Amani'], ['dugan@stratvian.com', 'Dugan Sanders'], ['dan@stratvian.com', 'Dan']]) await wpStore.setDoc('kpiStaff/' + e, { name: n, level: 'Associate', active: true });
   const doc = (id, d) => wpStore.setDoc('workpapers/test-smith-pat-2025/documents/' + id, Object.assign({ support: false, owner: 'Pat', createdAt: at }, d));
   await doc('c1', { ref: 'C-1', section: 'C', form: 'W-2', payer: 'Test Employer Inc', desc: 'Wages', figures: [{ box: '1', label: 'Wages', amount: 85000 }, { box: '2', label: 'Federal tax withheld', amount: 9200 }] });
   await doc('d1', { ref: 'D-1', section: 'D', form: '1099-INT', payer: 'Test Savings Bank', desc: 'Interest', figures: [{ box: '1', label: 'Interest income', amount: 412.33 }] });
@@ -68,7 +80,7 @@ outer.get('/__as', (req, res) => {
   config.dev.email = String(req.query.email || 'owner@stratvian.com');
   config.dev.role = String(req.query.role || 'Owner');
   config.dev.returnGroups = String(req.query.groups || 'general,stratvian,employee').split(',');
-  res.redirect('/workpapers');
+  res.redirect(String(req.query.to || '/workpapers'));
 });
 outer.get('/__drive', (req, res) => res.json([...drive.files.values()].map(f => ({ id: f.id, name: f.name, parents: f.parents, size: f.data ? f.data.length : undefined }))));
 outer.get('/__store', async (req, res) => res.json(Object.fromEntries([...wpStore._dump()].map(([k, v]) => [k, v]))));

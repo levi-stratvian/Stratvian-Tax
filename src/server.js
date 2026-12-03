@@ -20,6 +20,7 @@ const { createWorkpapers } = require('./workpapers');
 const { rootsFromEnv } = require('./workpapers/drive');
 const { makeTaxDome } = require('./taxdome');
 const { makeTaxDomeRouter } = require('./routes/taxdome');
+const { makeDashboardRouter } = require('./apps/dashboard');
 
 function createApp(opts = {}) {
   const app = express();
@@ -66,6 +67,25 @@ function createApp(opts = {}) {
     const boot = '<script>\n  window.CURRENT_USER = ' + json(req.user) + ';\n  window.CSRF_TOKEN = ' + json(csrfFor(req.user.email)) + ';\n</script>';
     res.set('Cache-Control', 'no-store');
     res.type('html').send(adminTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
+  });
+
+  // Document Vault: opens the client files in Google Drive. One return group goes to its folder,
+  // several to the 09_TAX VAULT shared drive, where Drive's own sharing decides what shows.
+  app.get(['/vault', '/vault/'], requireUser({ html: true }), async (req, res) => {
+    let url = null;
+    try { url = await app.locals.workpapers.drive.vaultUrl(req.user); } catch (e) { console.error('vault:', e.message); }
+    if (!url) return sendNoAccessPage(res, { status: 503, message: 'The Document Vault\'s Google Drive folders aren\'t set up yet.' });
+    res.set('Cache-Control', 'no-store');
+    res.redirect(302, url);
+  });
+
+  // Tax Compliance Dashboard: its own page for everyone with a role.
+  const dashTemplate = fs.readFileSync(path.join(PUBLIC, 'dashboard.html'), 'utf8');
+  app.get(['/dashboard', '/dashboard/'], requireUser({ html: true }), (req, res) => {
+    const json = v => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    const boot = '<script>\n  window.CURRENT_USER = ' + json(req.user) + ';\n  window.CSRF_TOKEN = ' + json(csrfFor(req.user.email)) + ';\n</script>';
+    res.set('Cache-Control', 'no-store');
+    res.type('html').send(dashTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
   });
 
   // Workpapers: its page at /workpapers and its own API under /workpapers/api.
@@ -115,6 +135,8 @@ function createApp(opts = {}) {
   });
 
   app.use(makeTaxDomeRouter({ taxdome, wpStore: workpapers.store }));
+  // Tax Compliance Dashboard's numbers: everyone with a role, filtered to their return groups.
+  app.use(makeDashboardRouter({ wpStore: workpapers.store, taxdome, clock: opts.clock }));
 
   // Which apps each person may open. Admins can see it; only owners change it. Owners always keep both.
   app.get('/api/app-access', async (req, res, next) => {
