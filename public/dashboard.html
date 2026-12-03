@@ -155,9 +155,9 @@
           '<td class="n">' + (p.pctDone == null ? '–' : p.pctDone + '%') + '</td><td class="n">' + num(p.unitsDone) + ' / ' + num(p.units) + '</td><td class="n">' + num(p.avgCycle) + '</td><td class="n">' + num(p.avgRounds) + '</td><td class="n">' + (p.attention ? '<span class="pill red">' + p.attention + '</span>' : '<span class="muted">0</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div></div>';
 
-    h += '<div class="two"><div class="card"><h2>By return type</h2><p class="sub">' + (prep ? 'Whole team, not only the preparer picked.' : 'Every preparer.') + '</p><table><thead><tr><th>Form</th><th class="n">Returns</th><th>Progress</th><th class="n">Done</th></tr></thead><tbody>' +
+    h += '<div class="' + (D.taxdome.off ? '' : 'two') + '"><div class="card"><h2>By return type</h2><p class="sub">' + (prep ? 'Whole team, not only the preparer picked.' : 'Every preparer.') + '</p><table><thead><tr><th>Form</th><th class="n">Returns</th><th>Progress</th><th class="n">Done</th></tr></thead><tbody>' +
       D.byForm.map(function (f) { return '<tr><td><b>' + esc(f.name) + '</b></td><td class="n">' + f.total + '</td><td>' + stageBar(f.stages, f.total, 'mini') + '</td><td class="n">' + (f.pctDone == null ? '–' : f.pctDone + '%') + '</td></tr>'; }).join('') +
-      '</tbody></table></div>' + taxdomeCard() + '</div>';
+      '</tbody></table></div>' + (D.taxdome.off ? '' : taxdomeCard()) + '</div>';
 
     var shown = rows.filter(function (r) { return (!stageFilter || r.stage === stageFilter) && (!q || r.client.toLowerCase().indexOf(q) >= 0); });
     h += '<div class="card"><h2>All returns</h2><p class="sub">' + shown.length + ' of ' + rows.length + ' shown.</p><div class="tools"><input id="q" type="search" placeholder="Find a client" value="' + esc(q) + '">' +

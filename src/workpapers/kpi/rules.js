@@ -81,10 +81,29 @@
   // Managers and Directors have no unit goals, and aren't in awards or rankings. Bonuses are left to
   // the Director's discretion, so no bonus amount, rate or cap is kept here.
   const UNSCORED = new Set(['Manager', 'Director']);
+  /* Goals set to be won most weeks (Dec 2026 recalibration).
+     A busy-season week is 40 hours, and 75% of it (30 hours) goes to preparing or reviewing returns.
+     - Associate: about 4 hours of prep per unit (a 1040 with a Schedule C or E is 1 unit), so
+       30 hours is room for about 7.5 units. The weekly goal is 5, two-thirds of that, so an
+       ordinary week clears it; the stretch (125%) is 6.25, still inside the week.
+     - Senior: part of the 30 hours goes to reviewing others' work, which earns no prep units. Say
+       20 hours of prep at about 3 hours a unit: room for about 6.7 units. The weekly goal is 6.
+     - Season goals allow for the slow first weeks (documents trickle in through February and in
+       August): 80% of weekly goal x weeks. Spring (Feb 1 to Apr 15) is about 10.5 weeks, fall
+       (Aug 15 to Oct 15) about 9: Associate 42 and 36, Senior 50 and 43.
+     - Off-season weekly goals are half. Interns and first-years get 75% of the Associate goals.
+     - Every week also pays out stars: 1 for getting 60% of the goal on the board, 2 at the goal,
+       3 at the stretch. Most weeks earn at least one. */
   const TARGETS = {
-    Associate: { spring: 55, fall: 45, weekly: 6 },
-    Senior: { spring: 95, fall: 80, weekly: 10 },
+    Associate: { spring: 42, fall: 36, weekly: 5 },
+    Senior: { spring: 50, fall: 43, weekly: 6 },
   };
+  const STAR_AT = [0.6, 1, 1.25];
+  /** 0 to 3 stars for a week: 60% of the goal, the goal, and the 125% stretch. */
+  function starsFor(units, target) {
+    if (!target) return 0;
+    return STAR_AT.filter(f => Number(units) >= target * f - 1e-9).length;
+  }
   // Interns and first-year staff use the Associate column at 75% of the throughput target.
   function plan(level) {
     if (level === 'Senior') return Object.assign({ col: 'Senior', scale: 1 }, TARGETS.Senior);
@@ -287,7 +306,7 @@
     const weeks = [];
     if (firsts.length) for (let w = weekStart(firsts[0]); w <= mon; w = addDays(w, 7)) {
       const t = weeklyTarget(level, w); const u = unitsIn(w, addDays(w, 6));
-      weeks.push({ from: w, to: addDays(w, 6), units: u, target: t, met: !!t && u >= t, current: w === mon });
+      weeks.push({ from: w, to: addDays(w, 6), units: u, target: t, met: !!t && u >= t, current: w === mon, stars: starsFor(u, t) });
     }
     // Weeks in a row at target. This week counts once it is met; until then the run is the one before it.
     let run = 0, best = 0;
@@ -302,7 +321,13 @@
     for (const r of rets) { const m = monthOf(r.firstPrepSignAt); if (m) months[m] = r2((months[m] || 0) + (Number(r.units) || 0)); }
     const curM = monthOf(today);
     const bestMonth = Object.entries(months).filter(([m]) => m < curM).reduce((b, [m, u]) => (u > (b ? b.units : 0) ? { month: m, units: u } : b), null);
+    // Stars in the season under way (spring, fall or an off-season block) and in all.
+    const cs = seasonOf(today) || {};
+    const inSeason = weeks.filter(w => w.to >= (cs.from || '') && w.from <= (cs.to || ''));
+    const stars = { week: starsFor(units, target), season: inSeason.reduce((a, w) => a + w.stars, 0), seasonLabel: cs.label || '', all: weeks.reduce((a, w) => a + w.stars, 0),
+      next: target ? (STAR_AT.map(f => r2(target * f)).find(v => units < v - 1e-9) || null) : null, at: target ? STAR_AT.map(f => r2(target * f)) : [] };
     return {
+      stars,
       week: { from: mon, to: sun, units, target, toGo, status, bizLeft, bizDone, newBest: !!bestWeek && units > bestWeek.units },
       weeksInARow: { current: run, best },
       history: weeks.slice(-(nWeeks || 8)),
@@ -348,7 +373,7 @@
   }
 
   const R = {
-    CATS, CAT, COMPLEX, FLAG_KEYS, JOB_KINDS, SEV, AWARDS, STRATEGIES, LEVELS,
+    CATS, CAT, COMPLEX, FLAG_KEYS, JOB_KINDS, SEV, AWARDS, STRATEGIES, LEVELS, TARGETS, STAR_AT, starsFor,
     statesOf, extraStatesOf, hasSchedules, autoCategory, unitsFor,
     seasonOf, goalSeasonOf, inRange, isOffMonth, qualityAwardsRun, quarterOf, monthOf, prevMonths,
     plan, weeklyTarget, seasonGoal, causeOf, sevAfter, afterCounts, postDelivery, sevOf, counted, multiplier, returnQuality, businessDays, totals, streaks, monthlyAwards,

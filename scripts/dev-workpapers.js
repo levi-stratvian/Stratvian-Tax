@@ -62,9 +62,11 @@ async function seed() {
     const id = 'test-dash-' + i + '-2025', fs = forms[i % forms.length], biz = /\(/.test(fs), st = sts[i % sts.length];
     await wpStore.setDoc('workpapers/' + id, { lastName: biz ? '' : 'Test-Client' + (i + 1), firstName: biz ? '' : 'Alex', businessName: biz ? 'Test Company ' + (i + 1) + ' LLC' : '',
       taxYear: 2025, filingStatus: fs, status: st, returnGroup: i % 9 === 0 ? 'stratvian' : 'general', createdBy: people[i % 4], createdAt: at, preparedBy: /Signed|review/.test(st) ? people[i % 4] : undefined });
-    if (st !== 'Not started') await wpStore.setDoc('kpiReturns/' + id, { wpId: id, preparer: people[i % 4], units: [1, 1.5, 2, 3][i % 4], cycleDays: 3 + (i % 6), review1At: /Signed|review/.test(st) ? at : undefined, sendBacks: i % 3 === 0 ? 1 : 0, events: [] });
+    const signed = new Date(Date.now() - (i % 7) * 7 * 86400000 - (i % 3) * 3600000).toISOString();
+    if (st !== 'Not started') await wpStore.setDoc('kpiReturns/' + id, { wpId: id, preparer: people[i % 4], units: [1, 1.5, 2, 3][i % 4], cycleDays: 3 + (i % 6), review1At: /Signed|review/.test(st) ? at : undefined, sendBacks: i % 3 === 0 ? 1 : 0, firstPrepSignAt: signed, events: [] });
     if (st === 'Signed off' && i % 2 === 0) await wpStore.setDoc('data/reviewer/signoff/' + id, { by, at });
   }
+  await wpStore.setDoc('kpiSettings/main', { teamGoals: { [require('../src/workpapers/kpi/rules').seasonOf(new Date().toISOString()).key]: { units: 60, clean: 25, reward: 'Team lunch at Nostrana' } } });
   for (const [e, n] of [['prep@stratvian.com', 'Pat Preparer'], ['aman@stratvian.com', 'Aman Amani'], ['dugan@stratvian.com', 'Dugan Sanders'], ['dan@stratvian.com', 'Dan']]) await wpStore.setDoc('kpiStaff/' + e, { name: n, level: 'Associate', active: true });
   const doc = (id, d) => wpStore.setDoc('workpapers/test-smith-pat-2025/documents/' + id, Object.assign({ support: false, owner: 'Pat', createdAt: at }, d));
   await doc('c1', { ref: 'C-1', section: 'C', form: 'W-2', payer: 'Test Employer Inc', desc: 'Wages', figures: [{ box: '1', label: 'Wages', amount: 85000 }, { box: '2', label: 'Federal tax withheld', amount: 9200 }] });

@@ -55,7 +55,17 @@ test('rules: units, seasons and season goals (no bonus amounts)', () => {
   assert.strictEqual(R.autoCategory({ filingStatus: 'Single' }, {}, [{ form: 'K-1 (1065)' }]), 'ind_schedule');
   assert.strictEqual(R.autoCategory({ filingStatus: 'Single' }, { equity: true }), 'ind_complex');
   assert.strictEqual(R.autoCategory({ filingStatus: 'Single' }, { jobKind: 'amended' }), 'amended');
-  assert.deepStrictEqual(R.seasonGoal('Senior', 'spring', 118), { target: 95, over: 23 });
+  assert.deepStrictEqual(R.seasonGoal('Senior', 'spring', 118), { target: 50, over: 68 });
+  // Goals sized so an ordinary busy-season week clears them (30 of 40 hours on returns).
+  assert.strictEqual(R.weeklyTarget('Associate', '2026-03-02'), 5);
+  assert.strictEqual(R.weeklyTarget('Senior', '2026-03-02'), 6);
+  assert.strictEqual(R.weeklyTarget('Intern', '2026-03-02'), 3.75);
+  assert.strictEqual(R.weeklyTarget('Associate', '2026-12-02'), 2.5);
+  assert.deepStrictEqual(R.seasonGoal('Associate', 'spring', 0), { target: 42, over: 0 });
+  assert.deepStrictEqual(R.seasonGoal('Associate', 'fall', 0), { target: 36, over: 0 });
+  // Stars: 60% of the goal, the goal, the 125% stretch.
+  assert.deepStrictEqual([0, 2.9, 3, 4.9, 5, 6.2, 6.25, 9].map(u => R.starsFor(u, 5)), [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.strictEqual(R.starsFor(4, null), 0);
   assert.strictEqual(R.seasonGoal('Manager', 'fall', 200), null);
   assert.strictEqual(R.bonusEstimate, undefined);
   assert.ok(!R.monthlyAwards('2026-11', [], { returns: [], grades: [], surveys: [], flags: [] }).some(a => 'prize' in a || 'amount' in a));
@@ -177,7 +187,7 @@ test('My Season is private to the person, their manager and owners', async () =>
   assert.ok(!JSON.stringify(team.body).includes('cleanRate'));
   assert.strictEqual((await call('GET', '/workpapers/api/kpi/export')).status, 403);
   // The weekly goal: own week only, and the team card is a count with no names.
-  assert.strictEqual(me.body.game.week.target, 3);
+  assert.strictEqual(me.body.game.week.target, 2.5);
   assert.ok(Array.isArray(me.body.nextUp) && me.body.nextUp.some(x => x.k === 'cleanStreak'));
   const wk = await call('GET', '/workpapers/api/kpi/week');
   assert.strictEqual(wk.status, 200);
@@ -191,12 +201,17 @@ test('the week as a game: goal, pace, weeks in a row and bests', () => {
   const ret = (at, units) => ({ preparer: 'a@x', firstPrepSignAt: at, units });
   const rets = [ret('2026-11-02T18:00:00Z', 3.5), ret('2026-11-10T18:00:00Z', 3), ret('2026-11-17T18:00:00Z', 1), ret('2026-11-24T18:00:00Z', 3.25),
     ret('2026-12-01T09:00:00Z', 2), ret('2026-12-02T09:00:00Z', 1.5)];
-  // Wednesday Dec 2: two workdays over, 3.5 of 3 units (off-season Associate goal).
+  // Wednesday Dec 2: two workdays over, 3.5 of 2.5 units (off-season Associate goal), past the stretch.
   const g = R.weekGame(rets, 'Associate', '2026-12-02T20:00:00Z', 8);
   assert.strictEqual(R.weekStart('2026-12-06'), '2026-11-30');
-  assert.strictEqual(g.week.target, 3);
+  assert.strictEqual(g.week.target, 2.5);
   assert.strictEqual(g.week.units, 3.5);
-  assert.strictEqual(g.week.status, 'goal');
+  assert.strictEqual(g.week.status, 'stretch');
+  assert.deepStrictEqual(g.history.map(w => w.stars), [3, 2, 0, 3, 3]);
+  assert.strictEqual(g.stars.week, 3);
+  assert.strictEqual(g.stars.season, 11);
+  assert.deepStrictEqual(g.stars.at, [1.5, 2.5, 3.13]);
+  assert.strictEqual(g.stars.next, null);
   assert.strictEqual(g.week.bizDone, 2);
   assert.strictEqual(g.week.bizLeft, 3);
   assert.strictEqual(g.weeksInARow.current, 2); // Nov 23 week, then this week once met

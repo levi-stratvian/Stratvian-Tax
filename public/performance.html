@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratvian Tax · Performance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<!--BOOT-->
+<script src="/apps-menu.js?v=__V__"></script>
+<link rel="stylesheet" href="/stratvian-theme.css?v=__V__">
+<style>
+  /* The Workpapers look the staff-scoring screens were built on. */
+  :root{--bg:#f7f6f1;--panel:#ffffff;--panel-2:#fbfaf6;--ink:#1b2a24;--muted:#5f6e66;--faint:#93a19a;--line:#e1e6e4;--line-2:#ece9df;
+    --accent:#173f36;--accent-2:#1e564a;--accent-soft:#e6ede9;--on-accent:#fff;--gold:#efbc47;--gold-ink:#b98410;--gold-soft:#fdf4de;
+    --pos:#1f7d5a;--pos-soft:#e4f5ea;--neg:#c1492f;--neg-soft:#fdeae7;--warn:#b7791f;--warn-soft:#fdf3e0;--info:#2c6e8f;--info-soft:#e4eff5;
+    --shadow-s:0 1px 2px rgba(23,63,54,.06);--shadow-m:0 1px 2px rgba(23,63,54,.05),0 6px 20px rgba(23,63,54,.07);
+    --font-display:"Plus Jakarta Sans","Inter",system-ui,sans-serif;--font-body:"Inter",system-ui,sans-serif;--font-mono:ui-monospace,Menlo,monospace;
+    --r-s:7px;--r-m:10px;--r-l:14px}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.faint{color:var(--faint)}
+.scrim-modal{position:fixed;inset:0;background:rgba(15,23,20,.45);z-index:150}
+.modal{position:fixed;z-index:160;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px, calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:var(--r-l);box-shadow:var(--shadow-m), 0 18px 48px rgba(0,0,0,.25);padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.modal h3{margin:0;font:700 16px var(--font-display)}
+.modal p{margin:0;font-size:13px;color:var(--muted)}
+/* ============ controls ============ */
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 13px;border-radius:9px;cursor:pointer;transition:.14s;font-weight:600;font-size:13px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none}
+.btn:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2);color:var(--on-accent)}
+.btn.sm{padding:4px 9px;font-size:12px;border-radius:7px}
+.btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn[disabled]:hover{border-color:var(--line);background:var(--panel);color:var(--ink)}
+.btn.primary[disabled]:hover{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* ============ pills & tags ============ */
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:2.5px 9px;border-radius:20px;border:1px solid transparent;white-space:nowrap}
+.pill.gold{background:var(--gold-soft);color:var(--gold-ink);border-color:rgba(239,188,71,.4)}
+.pill.green{background:var(--pos-soft);color:var(--pos);border-color:rgba(31,125,90,.28)}
+.pill.red{background:var(--neg-soft);color:var(--neg);border-color:rgba(193,73,47,.28)}
+.pill.amber{background:var(--warn-soft);color:var(--warn);border-color:rgba(183,121,31,.3)}
+.pill.blue{background:var(--info-soft);color:var(--info);border-color:rgba(44,110,143,.28)}
+.pill.grey{background:var(--paper-2);color:var(--muted);border-color:var(--line)}
+.pill.forest{background:var(--accent-soft);color:var(--accent);border-color:rgba(23,63,54,.18)}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:9px 13px;border-radius:var(--r-m);font-size:12.5px;font-weight:500;border:1px solid}
+.banner > span{flex:1;min-width:200px}
+.banner b{font-weight:700}
+.banner.info{background:var(--info-soft);color:var(--info);border-color:rgba(44,110,143,.28)}
+.banner.warn{background:var(--warn-soft);color:var(--warn);border-color:rgba(183,121,31,.3)}
+.banner.ok{background:var(--pos-soft);color:var(--pos);border-color:rgba(31,125,90,.28)}
+.banner.forest{background:var(--accent-soft);color:var(--accent);border-color:rgba(23,63,54,.18)}
+.banner .ink{color:var(--ink)}
+.ckt .faint{display:block;font-size:12.5px;margin-top:2px}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 var(--font-body);color:var(--ink);background:var(--bg)}
+  .shell{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+  aside{background:var(--accent);color:#d7e0dc;padding:14px 12px;position:sticky;top:0;height:100vh;overflow:auto}
+  .nav-label{font:700 10px Inter;letter-spacing:.16em;text-transform:uppercase;color:#9fb3ac;margin:18px 8px 6px}
+  nav button,nav a{display:flex;width:100%;align-items:center;gap:10px;border:0;background:none;padding:9px 12px;border-radius:10px;cursor:pointer;font:600 13.5px Inter;color:#d7e0dc;text-align:left;text-decoration:none}
+  nav button:hover,nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+  nav button.on{background:rgba(227,201,122,.16);color:#e3c97a;box-shadow:inset 3px 0 0 #e3c97a}
+  nav .em{width:20px;text-align:center}
+  main{padding:26px 32px 60px;min-width:0}
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:500}
+  #toast.on{opacity:1}
+  @media (max-width:820px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:18px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div id="brand"></div>
+    <div id="appsMenu"></div>
+    <div class="nav-label">Performance</div>
+    <nav id="nav"></nav>
+  </aside>
+  <main id="main"><div class="kpi-empty">Loading…</div></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  'use strict';
+  var U = window.CURRENT_USER || {};
+  var reviewer = U.role === 'Owner' || U.role === 'Admin';
+  var VIEWS = [['home', '🏠', 'Home'], ['season', '⭐', 'My Season'], ['team', '🤝', 'Team'], ['awards', '🏆', 'Awards']]
+    .concat(reviewer ? [['pod', '📊', 'Pod & Firm'], ['queue', '📝', 'Manager Queue']] : []);
+  var toastT = null;
+  function toast(m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove('on'); }, 2600); }
+  // What the staff-scoring screens expect from the page around them.
+  window.WP_BOOT = { csrf: window.CSRF_TOKEN || '', user: U };
+  window.WP = { role: function () { return U.role; } };
+  window.KPI_CTX = { isReviewer: reviewer, meId: U.email, UI: { view: 'performance' }, S: {}, schedule: function () { if (window.KPI && window.KPI.refresh) window.KPI.refresh(); }, toast: toast, icon: function () { return ''; } };
+  window.KPI_PAGE = { main: document.getElementById('main'), onView: function (v) {
+    document.querySelectorAll('nav [data-view]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === v); });
+    var h = v === 'home' ? '' : '#' + v;
+    if (location.hash !== h) history.replaceState(null, '', location.pathname + h);
+    window.scrollTo(0, 0);
+  } };
+  if (window.StratvianApps) { document.getElementById('brand').innerHTML = window.StratvianApps.brand('Tax'); window.StratvianApps.mount(document.getElementById('appsMenu'), 'perf'); }
+  document.getElementById('nav').innerHTML = VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '"><span class="em">' + v[1] + '</span>' + v[2] + '</button>'; }).join('') +
+    (U.role === 'Owner' || U.role === 'Admin' ? '<a href="/admin#scoring"><span class="em">⚙️</span>Roster &amp; goals</a>' : '');
+  document.getElementById('nav').addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b && window.KPI) window.KPI.open(b.getAttribute('data-view')); });
+  function start() {
+    var v = (location.hash || '').slice(1);
+    if (!VIEWS.some(function (x) { return x[0] === v; })) v = 'home';
+    window.KPI.open(v);
+  }
+  window.addEventListener('hashchange', function () { var v = location.hash.slice(1) || 'home'; if (window.KPI && VIEWS.some(function (x) { return x[0] === v; })) window.KPI.open(v); });
+  var rules = document.createElement('script'); rules.src = '/workpapers/kpi-rules.js?v=__V__';
+  rules.onload = function () { var k = document.createElement('script'); k.src = '/workpapers/kpi.js?v=__V__'; k.onload = start; document.body.appendChild(k); };
+  document.body.appendChild(rules);
+})();
+</script>
+</body>
+</html>

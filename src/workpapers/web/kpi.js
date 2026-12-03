@@ -8,6 +8,9 @@
   const API = '/workpapers/api/kpi';
   let csrf = (window.WP_BOOT || {}).csrf || '';
   const RR = () => window.KPIRules;
+  /* On the Performance page (/performance) the screens fill the page instead of covering Workpapers.
+     That page sets window.KPI_PAGE = { main: element, onView(view) } before loading this file. */
+  const PAGE = window.KPI_PAGE || null;
   // TaxDome screens load only when the site has a TaxDome key.
   if ((window.WP_BOOT || {}).taxdome && !document.getElementById('tdx-js')) { const sc = document.createElement('script'); sc.id = 'tdx-js'; sc.src = '/workpapers/taxdome.js'; document.head.appendChild(sc); }
   const K = { units: {}, unitsAt: 0, ret: {}, retAt: {}, ov: null, modal: null, pass: false, roster: null, busy: false };
@@ -137,6 +140,66 @@
   .kpi-nwk>div{height:5px;border-radius:999px;background:var(--line-2);overflow:hidden;margin-top:5px}
   .kpi-nwk>div>i{display:block;height:100%;background:var(--accent);border-radius:999px;transform-origin:left center;animation:kpi-grow .8s cubic-bezier(.2,.7,.2,1)}
   .kpi-nwk.met>div>i{background:var(--gold)}
+  .kpi-ov.kpi-page{position:static;inset:auto;z-index:auto;background:transparent;overflow:visible}
+  .kpi-page .kpi-top{position:static;background:transparent;border:0;padding:0 0 6px}
+  .kpi-page .kpi-top h2{font-size:24px;color:var(--accent)}
+  .kpi-page .kpi-tabs{padding:4px 0 0}
+  .kpi-page .kpi-body{padding:8px 0 40px;max-width:1120px}
+  .pf-hero{position:relative;overflow:hidden;border-radius:18px;padding:22px 24px;color:#fff;background:radial-gradient(120% 140% at 100% 0%,#2a7a63 0%,#1e564a 38%,#173f36 100%);display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center}
+  .pf-hero h3{margin:0 0 2px;font:700 22px var(--font-display,inherit);color:#fff}
+  .pf-hero .sub{color:#cfe3da;font-size:13.5px}
+  .pf-ring{position:relative;width:150px;height:150px}
+  .pf-ring svg{width:150px;height:150px;transform:rotate(-90deg)}
+  .pf-ring .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .pf-ring .c b{font:800 34px var(--font-display,inherit);line-height:1}
+  .pf-ring .c span{font-size:11.5px;color:#cfe3da}
+  .pf-stars{display:flex;gap:6px;margin:12px 0 6px}
+  .pf-star{width:40px;height:40px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25))}
+  .pf-star.off{opacity:.28}
+  .pf-star.pop{animation:pfpop .7s cubic-bezier(.2,1.6,.4,1) both}
+  @keyframes pfpop{0%{transform:scale(.2) rotate(-30deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+  .pf-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .pf-step{font-size:12px;padding:4px 10px;border-radius:20px;background:rgba(255,255,255,.12);color:#e8f1ec}
+  .pf-step.got{background:#efbc47;color:#3b2a05;font-weight:700}
+  .pf-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .pf-tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;position:relative;overflow:hidden}
+  .pf-tile .e{font-size:22px;line-height:1}
+  .pf-tile .k{font-size:12px;color:var(--muted);font-weight:600;margin-top:6px}
+  .pf-tile .v{font:800 28px var(--font-display,inherit);color:var(--accent);margin-top:2px}
+  .pf-tile .d{font-size:12px;color:var(--muted)}
+  .pf-two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
+  .pf-quest{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line-2)}
+  .pf-quest:first-of-type{border-top:0}
+  .pf-quest .ic{width:38px;height:38px;flex:none;border-radius:11px;display:grid;place-items:center;font-size:19px;background:var(--accent-soft)}
+  .pf-quest.done .ic{background:#fdf4de}
+  .pf-quest .m{flex:1;min-width:0}
+  .pf-quest .m b{font-size:13.5px}
+  .pf-trophies{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+  .pf-trophy{border:1px solid var(--line);border-radius:14px;padding:12px 10px;text-align:center;background:var(--panel-2)}
+  .pf-trophy .t{font-size:30px;line-height:1.1}
+  .pf-trophy b{display:block;font-size:12.5px;margin-top:6px}
+  .pf-trophy span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+  .pf-trophy.locked{background:transparent;border-style:dashed}
+  .pf-trophy.locked .t{filter:grayscale(1);opacity:.35}
+  .pf-trophy.won{background:linear-gradient(180deg,#fff8e6,#fff);border-color:#efd58f}
+  .pf-podium{display:flex;align-items:flex-end;justify-content:center;gap:10px;padding-top:6px}
+  .pf-podium div{flex:1;max-width:120px;text-align:center}
+  .pf-podium .blk{border-radius:10px 10px 0 0;background:var(--accent-soft);display:flex;align-items:flex-start;justify-content:center;padding-top:6px;font-weight:800;color:var(--accent)}
+  .pf-podium .p1 .blk{height:78px;background:linear-gradient(180deg,#f7d77a,#efbc47);color:#3b2a05}
+  .pf-podium .p2 .blk{height:56px}.pf-podium .p3 .blk{height:40px}
+  .pf-podium .nm{font-size:12.5px;font-weight:700;margin-bottom:4px}
+  .pf-podium .pt{font-size:11.5px;color:var(--muted);margin-bottom:4px}
+  .pf-weeks{display:flex;gap:8px;flex-wrap:wrap}
+  .pf-wk{flex:1;min-width:70px;border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center;background:var(--panel)}
+  .pf-wk.cur{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  .pf-wk .s{font-size:14px;letter-spacing:1px;color:#efbc47}
+  .pf-wk .s i{color:var(--line);font-style:normal}
+  .pf-wk span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+  .pf-confetti{position:fixed;inset:0;pointer-events:none;z-index:400;overflow:hidden}
+  .pf-confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:pffall linear forwards}
+  @keyframes pffall{to{transform:translateY(105vh) rotate(720deg);opacity:.9}}
+  @media (max-width:980px){.pf-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-two{grid-template-columns:1fr}.pf-hero{grid-template-columns:1fr}}
+  @media (prefers-reduced-motion:reduce){.pf-star.pop{animation:none}.pf-confetti{display:none}}
   `;
   function addCss() { if (document.getElementById('kpi-css')) return; const s = document.createElement('style'); s.id = 'kpi-css'; s.textContent = css; document.head.appendChild(s); }
 
@@ -164,14 +227,11 @@
   }
   function nav(inWp) {
     addCss(); loadUnits(); loadWeek();
-    let h = `<div class="nav-label">Staff scoring</div>` + navWeek();
-    h += `<button type="button" data-act="kpi" data-v="season">${ico('yoy') || STAR}<span>My Season</span></button>`;
-    h += `<button type="button" data-act="kpi" data-v="team">${ico('clients') || STAR}<span>Team</span></button>`;
-    h += `<button type="button" data-act="kpi" data-v="awards">${STAR}<span>Awards</span></button>`;
-    if (reviewer()) h += `<button type="button" data-act="kpi" data-v="pod">${ico('clients') || STAR}<span>Pod &amp; Firm</span></button>`;
-    if (reviewer()) h += `<button type="button" data-act="kpi" data-v="queue">${ico('review') || STAR}<span>Manager Queue</span></button>`;
+    // Staff scoring lives in the Performance app now; Workpapers keeps the week bar and one way in.
+    // The TaxDome Jobs screens are off until the firm decides how to use the TaxDome connection.
+    let h = `<div class="nav-label">Performance</div>` + navWeek();
+    h += `<button type="button" data-act="kpi" data-v="perf">${STAR}<span>My Performance</span></button>`;
     if (inWp) h += `<button type="button" data-act="kpi" data-v="flag" title="Flag a tax planning opportunity for this client's tax manager">${FLAG}<span>Flag Planning Opp</span></button>`;
-    if (window.TDX) h += window.TDX.nav(inWp);
     return h;
   }
   function badge(w) {
@@ -232,7 +292,8 @@
   async function act(b) {
     const v = b.dataset.v;
     if (v && v.indexOf('tdx') === 0 && window.TDX) return window.TDX.act(b);
-    if (v === 'season' || v === 'team' || v === 'awards' || v === 'queue' || v === 'pod') return openOv(v);
+    if (v === 'perf' || v === 'home') { location.href = '/performance'; return; }
+    if (v === 'season' || v === 'team' || v === 'awards' || v === 'queue' || v === 'pod') { if (PAGE) return openOv(v); location.href = '/performance#' + v; return; }
     if (v === 'flag') return openFlag();
     if (v === 'sendback') return openReview('sendback');
   }
@@ -499,14 +560,18 @@
   function openOv(view, extra) {
     addCss();
     K.ov = Object.assign({ view, tab: null, data: null }, extra || {});
+    if (PAGE) { ovEl = PAGE.main; try { PAGE.onView(view); } catch (e) { /* */ } }
     if (!ovEl) { ovEl = document.createElement('div'); ovEl.id = 'kpi-ov-root'; document.body.appendChild(ovEl); }
     drawOv();
   }
-  HANDLERS['ov-close'] = () => { K.ov = null; if (ovEl) ovEl.innerHTML = ''; };
+  HANDLERS['ov-close'] = () => { if (PAGE) return openOv('home'); K.ov = null; if (ovEl) ovEl.innerHTML = ''; };
   HANDLERS['ov-tab'] = b => { K.ov.tab = b.dataset.v; K.ov.data = null; drawOv(); };
   HANDLERS['ov-go'] = b => { openOv(b.dataset.v); };
-  const TITLES = { season: 'My Season', team: 'Team', awards: 'Awards', pod: 'Pod & Firm', queue: 'Manager Queue' };
+  const TITLES = { home: 'Home', season: 'My Season', team: 'Team', awards: 'Awards', pod: 'Pod & Firm', queue: 'Manager Queue' };
   function frame(title, tabs, body, right) {
+    if (PAGE) return `<div class="kpi-ov kpi-page" aria-label="${H(title)}"><div class="kpi-top"><h2>${H(title)}</h2>${right || ''}</div>
+      ${tabs ? `<div class="kpi-tabs">${tabs.map(([k, l]) => `<button class="${K.ov.tab === k ? 'on' : ''}" data-kpi="ov-tab" data-v="${k}">${H(l)}</button>`).join('')}</div>` : ''}
+      <div class="kpi-body">${body}</div></div>`;
     const nav = ['season', 'team', 'awards'].concat(reviewer() ? ['pod', 'queue'] : []).filter(v => v !== K.ov.view)
       .map(v => `<button class="btn sm" data-kpi="ov-go" data-v="${v}">${TITLES[v]}</button>`).join('');
     return `<div class="kpi-ov" role="dialog" aria-label="${H(title)}"><div class="kpi-top"><h2>${H(title)}</h2>${right || ''}<span class="sp"></span>${nav}<button class="btn sm primary" data-kpi="ov-close">Back to Workpapers</button></div>
@@ -526,6 +591,7 @@
   function drawOv() {
     if (!K.ov) return;
     const v = K.ov.view;
+    if (v === 'home') return paint(vHome());
     if (v === 'season') return paint(vSeason());
     if (v === 'team') return paint(vTeam());
     if (v === 'awards') return paint(vAwards());
@@ -534,6 +600,86 @@
   }
   const errBox = () => (K.ov.err ? `<div class="banner warn"><span>${H(K.ov.err)}</span></div>` : '');
   function refresh() { if (K.ov) { K.ov.data = null; drawOv(); } }
+
+  /* ----- Home (the Performance page) -----
+     Built only from what My Season and Team already show: the person's own week, stars, streaks,
+     next goals, badges and awards (private to them and their manager), and the firm-wide team goal
+     and top 3 (everyone sees those). Criticals never change points or awards. */
+  const STAR_SVG = (on, pop, i) => `<svg class="pf-star${on ? '' : ' off'}${on && pop ? ' pop' : ''}" style="${on && pop ? 'animation-delay:' + (i * 0.15) + 's' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path fill="${on ? '#efbc47' : '#ffffff'}" stroke="${on ? '#b98410' : 'none'}" stroke-width="1" d="M12 2.6l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>`;
+  const BADGE_INFO = [
+    { k: 'cleanStreak', l: 'Clean Streak', e: '✨', how: '10 clean returns in a row' },
+    { k: 'spotter', l: 'Spotter', e: '🔎', how: '3 planning flags marked valid' },
+    { k: 'heavyLifter', l: 'Heavy Lifter', e: '🏋️', how: 'Win Heavy Lifter in any month' },
+  ];
+  const AWARD_INFO = { cleanSheet: ['🧼', 'Cleanest work on 8+ units in a month'], heavyLifter: ['🏋️', 'Most complex units in a month, at least half clean'], clientChampion: ['💬', 'Best client surveys (5 or more) in a month'], spotter: ['🔎', 'Most planning flags in a month'], mostImproved: ['📈', 'Biggest drop in errors per return'] };
+  const QUEST_ICON = { cleanStreak: '✨', bestStreak: '🔥', spotter: '🔎', cleanSheet: '🧼', bestWeek: '🚀', strategies: '🧠' };
+  function greet(name) {
+    const h = new Date().getHours(), first = String(name || '').split(/[ @.]/)[0];
+    return (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : '');
+  }
+  function confetti(key) {
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
+    const box = document.createElement('div'); box.className = 'pf-confetti';
+    const colors = ['#efbc47', '#173f36', '#2a7a63', '#f7d77a', '#c1492f', '#2c6e8f'];
+    for (let i = 0; i < 90; i++) {
+      const c = document.createElement('i');
+      c.style.left = Math.random() * 100 + 'vw'; c.style.background = colors[i % colors.length];
+      c.style.animationDuration = (2.2 + Math.random() * 1.8) + 's'; c.style.animationDelay = (Math.random() * 0.6) + 's';
+      c.style.transform = 'rotate(' + Math.random() * 360 + 'deg)';
+      box.appendChild(c);
+    }
+    document.body.appendChild(box); setTimeout(() => box.remove(), 5000);
+  }
+  function vHome() {
+    const o = K.ov;
+    const me = fetchOnce('home', '/season');
+    if (!o.team && !o.tl) { o.tl = 1; api('/team').then(t => { o.team = t; drawOv(); }).catch(() => { o.team = { err: true }; drawOv(); }); }
+    if (!me) return o.err ? frame('Home', null, errBox()) : loading('Home');
+    const t = o.team && !o.team.err ? o.team : null;
+    let h = '';
+    if (me.director || !me.game) {
+      h += `<div class="pf-hero" style="grid-template-columns:1fr"><div><h3>${H(greet(me.name))}</h3><div class="sub">Directors don't have unit goals. Here is how the team is doing.</div></div></div>`;
+    } else {
+      const g = me.game, w = g.week, S = g.stars || { week: 0, season: 0, at: [] }, T = w.target || 0;
+      const end = T * 1.25, frac = end ? Math.min(1, w.units / end) : 0, R0 = 64, C = 2 * Math.PI * R0;
+      const ring = `<div class="pf-ring"><svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="${R0}" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="12"/>
+        <circle cx="75" cy="75" r="${R0}" fill="none" stroke="#efbc47" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(C * frac).toFixed(1)} ${C.toFixed(1)}"/></svg>
+        <div class="c"><b>${num(w.units)}</b><span>units this week</span></div></div>`;
+      const labels = ['On the board', 'Weekly goal', 'Stretch'];
+      const steps = (S.at || []).map((v, i) => `<span class="pf-step${S.week > i ? ' got' : ''}">${S.week > i ? '★ ' : ''}${labels[i]} · ${num(v)}</span>`).join('');
+      const line = S.week >= 3 ? 'Three stars. That is a stretch week. Everything from here is extra.'
+        : S.next ? `${num(r2(S.next - w.units))} more unit${r2(S.next - w.units) === 1 ? '' : 's'} for your next star${w.bizLeft ? `, with ${plural(w.bizLeft, 'workday')} left` : ''}.` : '';
+      h += `<div class="pf-hero">${ring}<div><h3>${H(greet(me.name))}</h3><div class="sub">Week of ${day(w.from + 'T12:00:00Z')} · ${S.week ? (S.week === 1 ? 'You\'re on the board.' : S.week === 2 ? 'Weekly goal done. Nice work.' : 'Stretch reached!') : 'Every unit counts toward your first star.'}</div>
+        <div class="pf-stars">${[0, 1, 2].map(i => STAR_SVG(S.week > i, true, i)).join('')}</div><div class="sub">${H(line)}</div><div class="pf-steps">${steps}</div></div></div>`;
+      if (S.week >= 2) setTimeout(() => confetti('pf-cheer-' + w.from + '-' + S.week), 300);
+      h += `<div class="pf-tiles">
+        <div class="pf-tile"><div class="e">⭐</div><div class="k">Stars, ${H(S.seasonLabel || 'this season')}</div><div class="v">${S.season}</div><div class="d">${S.all} in all</div></div>
+        <div class="pf-tile"><div class="e">🔥</div><div class="k">Weeks in a row at goal</div><div class="v">${g.weeksInARow.current}</div><div class="d">Best run ${plural(g.weeksInARow.best, 'week')}</div></div>
+        <div class="pf-tile"><div class="e">✨</div><div class="k">Clean returns in a row</div><div class="v">${me.streak.current}</div><div class="d">Best ${me.streak.best}</div></div>
+        <div class="pf-tile"><div class="e">🏅</div><div class="k">Points, ${H(me.window.label)}</div><div class="v">${num(me.window.totals.points)}</div><div class="d">${me.window.kind !== 'off' && me.goalSeason.goal ? num(me.goalSeason.totals.units) + ' of ' + num(me.goalSeason.goal.target) + ' season units' : 'Units × quality. Clean work earns 1.25×'}</div></div></div>`;
+      const hs = g.history || [];
+      if (hs.length) h += `<div class="kpi-card"><h4>Your weeks</h4><div class="pf-weeks">${hs.map(x => `<div class="pf-wk${x.current ? ' cur' : ''}" title="${num(x.units)} units${x.target ? ' of ' + num(x.target) : ''}"><div class="s">${'★'.repeat(x.stars || 0)}<i>${'★'.repeat(3 - (x.stars || 0))}</i></div><b style="display:block;font-size:13px;margin-top:2px">${num(x.units)} u</b><span>${x.current ? 'This week' : day(x.from + 'T12:00:00Z')}</span></div>`).join('')}</div></div>`;
+      const qs = (me.nextUp || []).filter(x => x.need > 0);
+      const trophies = BADGE_INFO.map(b => { const got = me.badges.find(x => x.k === b.k); return `<div class="pf-trophy ${got ? 'won' : 'locked'}" title="${H(got ? got.why : 'How to earn it: ' + b.how)}"><div class="t">${b.e}</div><b>${H(b.l)}</b><span>${H(got ? 'Earned' : b.how)}</span></div>`; }).join('')
+        + me.awards.map(a => { const inf = AWARD_INFO[a.k] || ['🏆', '']; return `<div class="pf-trophy won" title="${H(a.why || '')}"><div class="t">🏆</div><b>${H(a.l)}</b><span>${H(a.month)}</span></div>`; }).join('')
+        + `<div class="pf-trophy ${me.strategies.length ? 'won' : 'locked'}"><div class="t">🧠</div><b>Strategies</b><span>${me.strategies.length} of 20 signed off</span></div>`;
+      h += `<div class="pf-two"><div class="kpi-card"><h4>Quests</h4><div class="kpi-sub" style="margin-bottom:4px">Small goals that are close. Finish one and it turns gold.</div>${qs.length ? qs.map(x => { const p = Math.min(100, Math.round(x.have / x.need * 100));
+          return `<div class="pf-quest${x.done ? ' done' : ''}"><div class="ic">${x.done ? '🏆' : (QUEST_ICON[x.k] || '🎯')}</div><div class="m"><div class="kpi-row" style="justify-content:space-between"><b>${H(x.l)}</b><span class="kpi-sub">${num(Math.min(x.have, x.need))} / ${num(x.need)}</span></div><div class="kpi-bar${x.done ? ' gold' : ''}"><i style="width:${p}%"></i></div></div></div>`; }).join('') : '<div class="kpi-empty">No quests right now.</div>'}</div>
+        <div class="kpi-card"><h4>Trophy case</h4><div class="kpi-sub" style="margin-bottom:8px">Badges stay for good. Monthly awards show the month you won.</div><div class="pf-trophies">${trophies}</div></div></div>`;
+    }
+    if (t) {
+      const gl = t.goal, bar = (v, of) => `<div class="kpi-bar gold"><i style="width:${of ? Math.min(100, Math.round(v / of * 100)) : 0}%"></i></div>`;
+      const pod = t.topPoints || [], order = [pod[1], pod[0], pod[2]], cls = ['p2', 'p1', 'p3'], rk = [2, 1, 3];
+      h += `<div class="pf-two"><div class="kpi-card"><h4>Team quest: ${H(t.season.label)}</h4>${gl ? `<div style="margin:8px 0 4px" class="kpi-row"><b>Firm-wide units</b><span class="sp" style="flex:1"></span><span class="kpi-sub">${num(t.progress.units)} of ${num(gl.units)}</span></div>${bar(t.progress.units, gl.units)}
+          <div style="margin:10px 0 4px" class="kpi-row"><b>Clean returns</b><span class="sp" style="flex:1"></span><span class="kpi-sub">${num(t.progress.clean)} of ${num(gl.clean)}</span></div>${bar(t.progress.clean, gl.clean)}
+          <div class="kpi-sub" style="margin-top:10px">🎁 Reach both and the team unlocks <b>${H(gl.reward || 'a team reward')}</b>.</div>` : `<div class="kpi-sub">No team goal set yet. ${num(t.progress.units)} units and ${t.progress.clean} clean returns so far.</div>`}
+          ${t.teamWeek && t.teamWeek.target ? `<div class="kpi-sub" style="margin-top:10px">This week together: <b>${num(t.teamWeek.units)}</b> of ${num(t.teamWeek.target)} units · ${t.teamWeek.hit} of ${t.teamWeek.of} people at their goal.</div>` : ''}</div>
+        <div class="kpi-card"><h4>Top 3 by season points</h4>${pod.length ? `<div class="pf-podium">${order.map((x, i) => x ? `<div class="${cls[i]}"><div class="nm">${H(x.name)}</div><div class="pt">${num(x.points)} pts</div><div class="blk">${rk[i]}</div></div>` : '<div></div>').join('')}</div>` : '<div class="kpi-empty">Nobody on the board yet. Be the first.</div>'}
+          ${(t.topStreaks || []).length ? `<div class="kpi-sub" style="margin-top:10px">🔥 Longest clean streaks: ${t.topStreaks.map(x => H(x.name) + ' (' + x.streak + ')').join(' · ')}</div>` : ''}</div></div>`;
+    }
+    h += `<div class="kpi-sub">🔒 Your own numbers are private to you and your manager. The team quest and top 3 are for everyone.</div>`;
+    return frame('Home', null, errBox() + h);
+  }
 
   /* ----- My Season ----- */
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -774,11 +920,11 @@
     let right = '';
     if (d.scope === 'firm') {
       h += podTiles(d.firm, 'Firm');
-      h += `<div class="kpi-card"><h4>Pods compared</h4>${d.pods.length ? podTable(d.pods, 'Pod (manager)', { pods: true, skip: ['avgRounds'], total: { label: 'Whole firm', v: d.firm } }) : '<div class="kpi-empty">No managers set on the roster yet. Set each person\'s manager under Manager Queue → Roster.</div>'}</div>`;
+      h += `<div class="kpi-card"><h4>Pods compared</h4>${d.pods.length ? podTable(d.pods, 'Pod (manager)', { pods: true, skip: ['avgRounds'], total: { label: 'Whole firm', v: d.firm } }) : '<div class="kpi-empty">No managers set on the roster yet. Set each person\'s manager in Admin &gt; Staff scoring.</div>'}</div>`;
       h += `<div class="kpi-card"><h4>Everyone</h4>${d.rows.length ? podTable(d.rows, 'Name', { showMgr: true }) : '<div class="kpi-empty">Nobody on the roster yet.</div>'}</div>`;
     } else {
       if (d.managers && d.managers.length) right = `<select data-kpi-pod aria-label="Pod" style="width:auto;max-width:280px">${(d.managers.some(m => m.email === d.me) ? [] : [{ email: d.me, name: 'My pod' }]).concat(d.managers).map(m => `<option value="${H(m.email)}" ${m.email === d.manager ? 'selected' : ''}>${H(m.email === d.me ? 'My pod' : m.name + "'s pod")}</option>`).join('')}</select>`;
-      if (!d.rows.length) h += `<div class="kpi-card"><div class="kpi-empty">${d.manager === d.me ? 'Nobody lists you as their manager yet.' : 'Nobody in this pod yet.'} An owner sets each person's manager under Manager Queue → Roster.</div></div>`;
+      if (!d.rows.length) h += `<div class="kpi-card"><div class="kpi-empty">${d.manager === d.me ? 'Nobody lists you as their manager yet.' : 'Nobody in this pod yet.'} An owner sets each person's manager in Admin &gt; Staff scoring.</div></div>`;
       else {
         h += podTiles(d.pod, d.manager === d.me ? 'Pod' : d.managerName + "'s pod");
         h += `<div class="kpi-card"><h4>${d.manager === d.me ? 'Your pod' : H(d.managerName) + "'s pod"}</h4>${podTable(d.rows, 'Name', { total: { label: 'Pod total', v: d.pod } })}</div>`;
@@ -886,5 +1032,5 @@
   };
 
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (modalEl && modalEl.innerHTML) modal(''); else if (K.ov) HANDLERS['ov-close'](); } });
-  window.KPI = Object.freeze({ nav, badge, prepBox, reviewerBox, pointTag, gate, act, reopen, blockOverwrite, open: openOv, _state: K });
+  window.KPI = Object.freeze({ nav, badge, prepBox, reviewerBox, pointTag, gate, act, reopen, blockOverwrite, open: openOv, refresh, _state: K });
 })();

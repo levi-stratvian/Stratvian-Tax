@@ -123,3 +123,27 @@ test('dashboard: TaxDome jobs, the firm for managers and only their own for ever
   const firm = build(Object.assign({ user: { email: 'o@stratvian.com', role: 'Admin', returnGroups: ['general'] } }, base0)).taxdome;
   assert.equal(firm.scope, 'firm'); assert.equal(firm.open, 2); assert.equal(firm.byStage.length, 2);
 });
+
+/* ---------- Performance ---------- */
+test('performance: its own page for Workpapers users, with the scoring screens loaded in page mode', async () => {
+  as('prep@stratvian.com', 'Preparer', ['general']);
+  const r = await get('/performance');
+  assert.equal(r.status, 200);
+  assert.match(r.text, /window\.KPI_PAGE = /);
+  assert.match(r.text, /\/workpapers\/kpi\.js/);
+  assert.match(r.text, /window\.CURRENT_USER/);
+  const js = await get('/workpapers/kpi.js');
+  assert.match(js.text, /function vHome\(\)/);
+  // The Workpapers sidebar keeps one way in, and no TaxDome Jobs.
+  assert.match(js.text, /data-v="perf"/);
+  assert.doesNotMatch(js.text, /TDX\.nav\(/);
+});
+
+test('dashboard: TaxDome jobs stay off until TAXDOME_JOBS=on', async () => {
+  const { jobsOn } = require('../src/taxdome');
+  assert.equal(jobsOn({}), false);
+  assert.equal(jobsOn({ TAXDOME_JOBS: 'on' }), true);
+  as('owner@stratvian.com', 'Owner', ['general', 'stratvian', 'employee']);
+  const r = await get('/api/dashboard');
+  assert.equal(r.body.taxdome.off, true);
+});

@@ -146,6 +146,9 @@ test('a milestone moves the TaxDome job; automations wait for a manager to appro
 });
 
 test('the job board: managers see the firm, preparers their own; Pod & Firm counts jobs per person', async () => {
+  // The job screens are off by default until the firm turns them on.
+  process.env.TAXDOME_JOBS = 'on';
+  test.after(() => { delete process.env.TAXDOME_JOBS; });
   as(MGR, 'Admin', ['general']);
   let r = await call('GET', '/workpapers/api/taxdome/jobs?refresh=1');
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));

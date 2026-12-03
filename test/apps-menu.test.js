@@ -15,14 +15,14 @@ function load(user) {
 const keys = u => JSON.parse(JSON.stringify(load(u).visible().map(a => a.key)));
 
 test('apps menu: owners see Admin and Stratvian Leadership, admins see Admin, others neither', () => {
-  assert.deepStrictEqual(keys({ role: 'Owner', apps: ['planner', 'workpapers'] }), ['planner', 'workpapers', 'leadership', 'vault', 'dash', 'admin']);
-  assert.deepStrictEqual(keys({ role: 'Admin', apps: ['planner', 'workpapers'] }), ['planner', 'workpapers', 'vault', 'dash', 'admin']);
-  assert.deepStrictEqual(keys({ role: 'Preparer' }), ['planner', 'workpapers', 'vault', 'dash']);
+  assert.deepStrictEqual(keys({ role: 'Owner', apps: ['planner', 'workpapers'] }), ['planner', 'workpapers', 'perf', 'leadership', 'vault', 'dash', 'admin']);
+  assert.deepStrictEqual(keys({ role: 'Admin', apps: ['planner', 'workpapers'] }), ['planner', 'workpapers', 'perf', 'vault', 'dash', 'admin']);
+  assert.deepStrictEqual(keys({ role: 'Preparer' }), ['planner', 'workpapers', 'perf', 'vault', 'dash']);
   assert.strictEqual(load({ role: 'Owner' }).apps.find(a => a.key === 'admin').url, '/admin');
 });
 test('apps menu: App Access hides the other app', () => {
   assert.deepStrictEqual(keys({ role: 'Preparer', apps: ['planner'] }), ['planner', 'vault', 'dash']);
-  assert.deepStrictEqual(keys({ role: 'Viewer', apps: ['workpapers'] }), ['workpapers', 'vault', 'dash']);
+  assert.deepStrictEqual(keys({ role: 'Viewer', apps: ['workpapers'] }), ['workpapers', 'perf', 'vault', 'dash']);
 });
 test('apps menu: Leadership is coming soon and the current app is marked', () => {
   const h = load({ role: 'Owner', apps: ['planner', 'workpapers'] }).html('workpapers');
@@ -43,4 +43,9 @@ test('apps menu: the panel is fixed-position so a scrolling sidebar cannot clip 
   const src = fs.readFileSync(path.join(__dirname, '../public/apps-menu.js'), 'utf8');
   assert.match(src, /\.sa-panel\{position:fixed/);
   assert.match(src, /function place\(\)/);
+});
+
+test('apps menu: Performance follows Workpapers access', () => {
+  assert.ok(keys({ role: 'Preparer', apps: ['workpapers'] }).includes('perf'));
+  assert.ok(!keys({ role: 'Preparer', apps: ['planner'] }).includes('perf'));
 });

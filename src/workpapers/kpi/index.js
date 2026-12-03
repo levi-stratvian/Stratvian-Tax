@@ -904,7 +904,7 @@ function makeKpi({ store, access, callClaude, clock, taxdome }) {
   router.get('/api/kpi/pod', wrap(async req => {
     const D = await load();
     D.tdJobs = null;
-    if (taxdome && taxdome.configured) { try { D.tdJobs = (await taxdome.openJobs()).jobs; } catch (e) { D.tdErr = e.message; } }
+    if (taxdome && taxdome.configured && require('../../taxdome').jobsOn()) { try { D.tdJobs = (await taxdome.openJobs()).jobs; } catch (e) { D.tdErr = e.message; } }
     const t = today(), bs = R.goalSeasonOf(t);
     const boss = isOwner(req.user) || isDirector(req.user, D.ro);
     const scope = req.query.scope === 'firm' ? 'firm' : 'pod';

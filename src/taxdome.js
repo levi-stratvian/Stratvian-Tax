@@ -17,6 +17,9 @@
 const crypto = require('crypto');
 
 const BASE_PATH = '/api/v4';
+/** TaxDome job screens (the job board, jobs on the dashboard and in Pod & Firm) are off until the firm
+    decides how to use the TaxDome connection. Set TAXDOME_JOBS=on on the service to show them. */
+const jobsOn = (env = process.env) => String(env.TAXDOME_JOBS || '').toLowerCase() === 'on';
 const READ_TOOLS = {
   // MCP-style tool name -> REST path. Only reads go through the generic bridge.
   v4_me_show: '/me',
@@ -227,4 +230,4 @@ function approvals(conf) {
   return out;
 }
 
-module.exports = { makeTaxDome, TdError, toQuery, readConfirmation, approvals, READ_TOOLS };
+module.exports = { makeTaxDome, TdError, toQuery, readConfirmation, approvals, READ_TOOLS, jobsOn };

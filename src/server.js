@@ -79,6 +79,16 @@ function createApp(opts = {}) {
     res.redirect(302, url);
   });
 
+  // Performance: staff scoring (My Season, Team, Awards, Pod & Firm, Manager Queue) on its own page.
+  // Its numbers come from Workpapers' scoring API, so it follows the person's Workpapers access.
+  const perfTemplate = fs.readFileSync(path.join(PUBLIC, 'performance.html'), 'utf8');
+  app.get(['/performance', '/performance/'], requireUser({ html: true }), requireApp('workpapers', { html: true }), (req, res) => {
+    const json = v => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    const boot = '<script>\n  window.CURRENT_USER = ' + json(req.user) + ';\n  window.CSRF_TOKEN = ' + json(csrfFor(req.user.email)) + ';\n</script>';
+    res.set('Cache-Control', 'no-store');
+    res.type('html').send(perfTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
+  });
+
   // Tax Compliance Dashboard: its own page for everyone with a role.
   const dashTemplate = fs.readFileSync(path.join(PUBLIC, 'dashboard.html'), 'utf8');
   app.get(['/dashboard', '/dashboard/'], requireUser({ html: true }), (req, res) => {

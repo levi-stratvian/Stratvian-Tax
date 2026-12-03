@@ -211,7 +211,7 @@ function makeTdSync({ store, access, taxdome, clock }) {
 
   // The job board: open TaxDome jobs. Managers and owners see the firm; everyone else their own.
   router.get('/api/taxdome/jobs', wrap(async req => {
-    if (!on()) return { configured: false, jobs: [] };
+    if (!on() || !require('../taxdome').jobsOn()) return { configured: false, off: true, jobs: [] };
     const snap = await td.openJobs(req.query.refresh === '1');
     const wps = await visibleWps(req.user);
     const linked = {};

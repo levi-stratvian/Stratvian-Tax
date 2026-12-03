@@ -19,6 +19,7 @@
 const express = require('express');
 const { atLeast, cleanGroup, canSeeGroup, RETURN_GROUPS } = require('../auth');
 const { groupFromData } = require('../workpapers/store');
+const { jobsOn } = require('../taxdome');
 
 const STAGES = ['Not started', 'In prep', 'In review', 'Signed off', 'Delivered'];
 const GROUP_NAMES = { general: 'Client Returns', stratvian: 'Stratvian Returns', employee: 'Employee Returns' };
@@ -126,7 +127,7 @@ function build({ user, wps, rets, signoffs, roster, today, year, group, jobs }) 
 
   const attention = rows.filter(x => x.flag).sort((a, b) => (a.daysLeft == null ? 1e9 : a.daysLeft) - (b.daysLeft == null ? 1e9 : b.daysLeft) || a.client.localeCompare(b.client)).slice(0, 40);
 
-  let taxdome = { configured: false };
+  let taxdome = { configured: false, off: !jobs };
   if (jobs) {
     const all = atLeast(user, 'Admin'), me = person(user.email || user.id);
     const mine = jobs.jobs.filter(j => all || j.assignees.some(a => person(a.email) === me));
@@ -158,7 +159,7 @@ function makeDashboardRouter({ wpStore, taxdome, clock }) {
         wpStore.listColl('kpiStaff').then(l => Object.fromEntries(l.map(d => [person(d.id), d.data]))),
       ]);
       let jobs = null;
-      if (taxdome && taxdome.configured) {
+      if (taxdome && taxdome.configured && jobsOn()) {
         try { jobs = await taxdome.openJobs(req.query.refresh === '1'); }
         catch (e) { jobs = { jobs: [], at: null, error: 'TaxDome didn\'t answer: ' + e.message }; }
       }

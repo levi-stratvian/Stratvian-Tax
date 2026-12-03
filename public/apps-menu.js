@@ -20,11 +20,13 @@
     admin: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1"/>',
     leadership: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><circle cx="16" cy="9" r="2"/>',
     vault: '<rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="12" cy="12.5" r="3.2"/><path d="M12 9.3V8M12 17v-1.3M7 20v1M17 20v1"/>',
+    perf: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>',
     dash: '<path d="M3 13a9 9 0 0 1 18 0"/><path d="M12 13l4-4"/><path d="M3 17h18"/><path d="M7 20h10"/>'
   };
   var APPS = [
     { key: 'planner', name: 'Tax Plans', sub: 'Projections and scenarios', url: '/', color: '#173f36' },
     { key: 'workpapers', name: 'Workpapers', sub: 'Prep, review, sign-off', url: '/workpapers', color: '#2c6e8f' },
+    { key: 'perf', name: 'Performance', sub: 'Stars, streaks, quests and awards', url: '/performance', needs: 'workpapers', color: '#d08a1e' },
     { key: 'leadership', name: 'Stratvian Leadership', sub: 'Firm KPIs and lane results', soon: true, leaders: true, color: '#b7791f' },
     { key: 'vault', name: 'Document Vault', sub: 'Client files in Google Drive', url: '/vault', newTab: true, all: true, color: '#7a5c3e' },
     { key: 'dash', name: 'Tax Compliance Dashboard', sub: 'Where every return stands', url: '/dashboard', all: true, color: '#c1492f' },
@@ -41,6 +43,7 @@
     var u = user(), apps = u.apps || ['planner', 'workpapers'];
     return APPS.filter(function (a) {
       if (a.all) return true;
+      if (a.needs) return apps.indexOf(a.needs) >= 0;
       if (a.leaders) return u.role === 'Owner';
       if (a.admins) return u.role === 'Owner' || u.role === 'Admin';
       return apps.indexOf(a.key) >= 0;
