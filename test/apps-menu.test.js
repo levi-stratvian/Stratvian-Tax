@@ -1,0 +1,35 @@
+'use strict';
+/* The Stratvian Tax Apps menu: who sees which app. */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+function load(user) {
+  const win = { CURRENT_USER: user };
+  const doc = { addEventListener() {}, createElement: () => ({}), head: { appendChild() {} }, documentElement: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/apps-menu.js'), 'utf8'), { window: win, document: doc, location: { pathname: '/' }, console });
+  return win.StratvianApps;
+}
+const keys = u => JSON.parse(JSON.stringify(load(u).visible().map(a => a.key)));
+
+test('apps menu: owners see Admin and Stratvian Leadership, admins see Admin, others neither', () => {
+  assert.deepStrictEqual(keys({ role: 'Owner', apps: ['planner', 'workpapers'] }), ['planner', 'workpapers', 'leadership', 'vault', 'dash', 'admin']);
+  assert.deepStrictEqual(keys({ role: 'Admin', apps: ['planner', 'workpapers'] }), ['planner', 'workpapers', 'vault', 'dash', 'admin']);
+  assert.deepStrictEqual(keys({ role: 'Preparer' }), ['planner', 'workpapers', 'vault', 'dash']);
+  assert.strictEqual(load({ role: 'Owner' }).apps.find(a => a.key === 'admin').url, '/admin');
+});
+test('apps menu: App Access hides the other app', () => {
+  assert.deepStrictEqual(keys({ role: 'Preparer', apps: ['planner'] }), ['planner', 'vault', 'dash']);
+  assert.deepStrictEqual(keys({ role: 'Viewer', apps: ['workpapers'] }), ['workpapers', 'vault', 'dash']);
+});
+test('apps menu: Leadership is coming soon and the current app is marked', () => {
+  const h = load({ role: 'Owner', apps: ['planner', 'workpapers'] }).html('workpapers');
+  assert.match(h, /data-sa-go="leadership" aria-disabled="true"/);
+  assert.match(h, /<span class="sa-soon">Soon<\/span>/);
+  assert.match(h, /data-sa-go="workpapers" aria-current="page"/);
+  assert.match(h, /<span>Apps<\/span><b>Workpapers<\/b>/);
+  assert.match(h, /data-sa-go="vault" aria-disabled="true"/);
+  assert.match(h, /data-sa-go="dash" aria-disabled="true"/);
+});

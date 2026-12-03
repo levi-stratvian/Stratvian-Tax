@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratvian Tax · Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+<!--BOOT-->
+<script src="/apps-menu.js?v=__V__"></script>
+<link rel="stylesheet" href="/stratvian-theme.css?v=__V__">
+<style>
+  :root{--forest:#173f36;--ink:#1b2a24;--muted:#5f6e66;--line:#e1e6e4;--line-2:#ece9df;--bg:#f7f6f1;--card:#fff;--gold:#b7791f;--red:#b42318;--green:#1f7a4d;--purple:#6a4c93}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+  .shell{display:grid;grid-template-columns:248px 1fr;min-height:100vh}
+  aside{background:var(--forest);color:#d7e0dc;padding:14px 12px;position:sticky;top:0;height:100vh;overflow:auto}
+  .nav-label{font:700 10px Inter;letter-spacing:.16em;text-transform:uppercase;color:#9fb3ac;margin:16px 8px 6px}
+  nav button{display:flex;width:100%;align-items:center;gap:10px;border:0;background:none;padding:9px 12px;border-radius:10px;cursor:pointer;font:600 13.5px Inter;color:#d7e0dc;text-align:left}
+  nav button:hover{background:rgba(255,255,255,.08);color:#fff}nav button.on{background:rgba(227,201,122,.16);color:#e3c97a;box-shadow:inset 3px 0 0 #e3c97a}
+  main{padding:26px 32px 60px;max-width:1180px}
+  h1{font:700 24px "Plus Jakarta Sans",Inter,sans-serif;margin:0 0 4px;color:var(--forest)}
+  .lede{color:var(--muted);margin:0 0 18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+  .card h2{font:700 15.5px "Plus Jakarta Sans",Inter,sans-serif;margin:0 0 4px}
+  .card .sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:11.5px;color:#fff;background:var(--forest);font-weight:700;padding:8px 10px}th:first-child{border-top-left-radius:8px}th:last-child{border-top-right-radius:8px}
+  td{padding:8px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+  input[type=text],input[type=email],input[type=number],select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  input:disabled,select:disabled{background:#f3f5f3;color:var(--muted)}
+  .btn{font:600 13px Inter;padding:7px 13px;border-radius:9px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+  .btn:hover{border-color:var(--forest)}.btn.primary{background:var(--forest);border-color:var(--forest);color:#fff}
+  .btn:disabled{opacity:.5;cursor:default}
+  .pill{display:inline-block;font:700 11px Inter;padding:2px 8px;border-radius:20px;background:#eef2ef;color:var(--muted)}
+  .pill.forest{background:#e3efe9;color:var(--forest)}.pill.gold{background:#fdf3e0;color:#8a5a12}.pill.green{background:#e3f4ea;color:var(--green)}.pill.red{background:#fde8e6;color:var(--red)}.pill.purple{background:#ece6f4;color:var(--purple)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .muted{color:var(--muted)}.mono{font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+  .banner{padding:10px 12px;border-radius:10px;background:#fdf3e0;color:#6b4610;margin-bottom:12px;font-size:13px}
+  .banner.info{background:#e8f1f7;color:#1f4f6b}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .tile{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .tile b{display:block;margin-bottom:2px}
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  #toast.on{opacity:1}
+  .empty{color:var(--muted);padding:8px 0}
+  @media (max-width:820px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div id="brand"></div>
+    <div id="appsMenu"></div>
+    <div class="nav-label">Firm settings</div>
+    <nav id="nav"></nav>
+  </aside>
+  <main id="main"><div class="empty">Loading…</div></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  'use strict';
+  var U = window.CURRENT_USER || {}, OWNER = U.role === 'Owner';
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var SECTIONS = [
+    ['users', 'Users & app access'], ['scoring', 'Staff scoring'], ['workpapers', 'Workpapers settings'],
+    ['groups', 'Return groups & Drive'], ['taxdome', 'TaxDome'], ['export', 'Data export'], ['setup', 'Setup & services']
+  ];
+  var S = { tab: (location.hash || '#users').slice(1), cache: {} };
+  if (!SECTIONS.some(function (x) { return x[0] === S.tab; })) S.tab = 'users';
+  if (window.StratvianApps) { document.getElementById('brand').innerHTML = window.StratvianApps.brand('Tax'); window.StratvianApps.mount(document.getElementById('appsMenu'), 'admin'); }
+
+  function toast(m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('on'); }, 2600); }
+  async function api(path, body) {
+    var r = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN || '' } : {}, body: body ? JSON.stringify(body) : undefined });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(j.error || j.message || ('HTTP ' + r.status));
+    return j;
+  }
+  function load(key, path) {
+    if (S.cache[key]) return S.cache[key];
+    S.cache[key] = { loading: true };
+    api(path).then(function (v) { S.cache[key] = { v: v }; draw(); }).catch(function (e) { S.cache[key] = { err: e.message }; draw(); });
+    return S.cache[key];
+  }
+  function reload(key) { delete S.cache[key]; draw(); }
+  function wait(c) { return c.err ? '<div class="banner">' + esc(c.err) + '</div>' : '<div class="empty">Loading…</div>'; }
+  var ownerNote = OWNER ? '' : '<div class="banner info">You can look at everything here. Only an owner can change it.</div>';
+
+  function drawNav() {
+    document.getElementById('nav').innerHTML = SECTIONS.map(function (s) { return '<button type="button" data-tab="' + s[0] + '" class="' + (S.tab === s[0] ? 'on' : '') + '">' + esc(s[1]) + '</button>'; }).join('');
+  }
+  function draw() {
+    drawNav();
+    var f = { users: vUsers, scoring: vScoring, workpapers: vWorkpapers, groups: vGroups, taxdome: vTaxDome, export: vExport, setup: vSetup }[S.tab];
+    document.getElementById('main').innerHTML = f();
+  }
+
+  /* ----- Users & app access ----- */
+  var APP_L = { both: 'Both apps', planner: 'Tax Plans only', workpapers: 'Workpapers only' };
+  function vUsers() {
+    var c = load('access', '/api/app-access'), setup = load('setup', '/api/admin/setup');
+    var h = '<h1>Users &amp; app access</h1><p class="lede">Everyone with a Stratvian Tax role, and which apps each person can open.</p>' + ownerNote;
+    if (!c.v) return h + wait(c);
+    var tone = { Owner: 'forest', Admin: 'gold', Preparer: 'purple', Viewer: '' };
+    h += '<div class="card"><h2>Firm users</h2><p class="sub">' + c.v.users.length + ' people. Roles come from Google Groups; app access is set here.</p><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>App access</th></tr></thead><tbody>' +
+      c.v.users.map(function (u) {
+        var cell = u.locked ? '<span class="muted">Both apps (owner)</span>' : OWNER
+          ? '<select data-access="' + esc(u.email) + '" aria-label="App access for ' + esc(u.name || u.email) + '">' + ['both', 'planner', 'workpapers'].map(function (k) { return '<option value="' + k + '"' + (k === u.apps ? ' selected' : '') + '>' + APP_L[k] + '</option>'; }).join('') + '</select>'
+          : esc(APP_L[u.apps] || u.apps);
+        return '<tr><td><b>' + esc(u.name) + '</b></td><td class="mono">' + esc(u.email) + '</td><td><span class="pill ' + (tone[u.role] || '') + '">' + esc(u.role) + '</span></td><td>' + cell + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    h += '<div class="card"><h2>Adding, removing or changing someone\'s role</h2><p class="sub">Stratvian Tax reads roles from Google Groups, so people are added and removed in Google Admin. Changes reach every app within about five minutes.</p>';
+    if (setup.v) h += '<table><thead><tr><th>Role</th><th>What it can do</th><th>Google Group</th></tr></thead><tbody>' + setup.v.roles.map(function (r) {
+      var what = { Owner: 'Everything, including firm settings, app access and the staff scoring roster', Admin: 'Reviews and signs off; sees Admin but can\'t change it', Preparer: 'Prepares returns and tax plans', Viewer: 'Read only' }[r.role];
+      return '<tr><td><b>' + esc(r.role) + '</b></td><td class="muted">' + esc(what) + '</td><td class="mono">' + (r.groups.length ? r.groups.map(esc).join('<br>') : '<span class="muted">Not set</span>') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+    h += '<div class="row" style="margin-top:12px"><a class="btn" href="https://admin.google.com/ac/groups" target="_blank" rel="noopener">Open Google Admin → Groups</a></div></div>';
+    return h;
+  }
+  document.addEventListener('change', function (e) {
+    var sel = e.target.closest && e.target.closest('[data-access]'); if (!sel) return;
+    var email = sel.getAttribute('data-access'), apps = sel.value; sel.disabled = true;
+    api('/api/app-access', { email: email, apps: apps }).then(function () { toast('App access saved: ' + APP_L[apps]); var c = S.cache.access; if (c && c.v) c.v.users.forEach(function (u) { if (u.email === email) u.apps = apps; }); sel.disabled = false; })
+      .catch(function (err) { toast(err.message); reload('access'); });
+  });
+
+  /* ----- Staff scoring: roster and team goals ----- */
+  function vScoring() {
+    var r = load('roster', '/workpapers/api/kpi/roster'), t = load('team', '/workpapers/api/kpi/team'), st = load('access', '/api/app-access');
+    var h = '<h1>Staff scoring</h1><p class="lede">Who is scored, at what level, who manages them, and the team goal each season. A person\'s manager sees their My Season and their row on the Pod dashboard.</p>' + ownerNote;
+    if (!r.v) return h + wait(r);
+    var R = r.v, dis = OWNER ? '' : ' disabled';
+    var known = {}; R.people.forEach(function (p) { known[p.email] = 1; });
+    var missing = st.v ? st.v.users.filter(function (u) { return !known[u.email] && u.role !== 'Viewer' && u.role !== 'Owner'; }) : [];
+    var mgrOpts = function (cur) {
+      var opts = R.people.filter(function (p) { return p.level === 'Manager' || p.level === 'Director'; });
+      if (cur && !opts.some(function (p) { return p.email === cur; })) opts = opts.concat([{ email: cur, name: cur }]);
+      return '<option value="">No manager</option>' + opts.map(function (p) { return '<option value="' + esc(p.email) + '"' + (p.email === cur ? ' selected' : '') + '>' + esc(p.name || p.email) + '</option>'; }).join('');
+    };
+    var row = function (p, i) {
+      return '<tr><td><input type="text" id="rn' + i + '" value="' + esc(p.name) + '"' + dis + ' style="width:100%"></td><td class="mono">' + esc(p.email) + '</td>' +
+        '<td><select id="rl' + i + '"' + dis + '>' + R.levels.map(function (l) { return '<option' + (l === p.level ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></td>' +
+        '<td><select id="rm' + i + '"' + dis + '>' + mgrOpts(p.manager) + '</select></td>' +
+        '<td><label class="row"><input type="checkbox" id="ra' + i + '"' + (p.active !== false ? ' checked' : '') + dis + '> Scored</label></td>' +
+        '<td>' + (OWNER ? '<button class="btn" data-ro="' + i + '">Save</button>' : '') + '</td></tr>';
+    };
+    h += '<div class="card"><h2>Roster</h2><p class="sub">Levels set the weekly and season unit goals. Directors have no unit goals and see the whole firm. Untick Scored for anyone who has left.</p>' +
+      '<table><thead><tr><th>Name</th><th>Google email</th><th>Level</th><th>Manager</th><th></th><th></th></tr></thead><tbody>' +
+      R.people.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }).map(function (p) { return row(p, R.people.indexOf(p)); }).join('') +
+      (OWNER ? '<tr><td><input type="text" id="rnN" placeholder="Name" style="width:100%"></td><td><input type="email" id="reN" placeholder="name@stratvian.com" list="staffEmails" style="width:100%"></td><td><select id="rlN">' + R.levels.map(function (l) { return '<option' + (l === 'Associate' ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></td><td><select id="rmN">' + mgrOpts('') + '</select></td><td></td><td><button class="btn primary" data-ro="N">Add</button></td></tr>' : '') +
+      '</tbody></table>' +
+      (missing.length ? '<datalist id="staffEmails">' + missing.map(function (u) { return '<option value="' + esc(u.email) + '">' + esc(u.name) + '</option>'; }).join('') + '</datalist><p class="sub" style="margin-top:10px">Not on the roster yet: ' + missing.map(function (u) { return esc(u.name); }).join(', ') + '. Until they are added, they are scored as Associates with no manager. Owners not on the roster count as Directors.</p>' : '') + '</div>';
+    if (!t.v) return h + wait(t);
+    var T = t.v, g = T.goal || {};
+    h += '<div class="card"><h2>Team goal</h2><p class="sub">Firm-wide units and clean returns for a season, and the reward for reaching both. Everyone sees progress on the Team page.</p>' +
+      '<div class="row"><select id="tgSeason"' + dis + '>' + T.seasons.map(function (s) { return '<option value="' + esc(s.key) + '"' + (s.key === T.season.key ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('') + '</select>' +
+      '<input type="number" id="tgU" min="0" placeholder="Units goal" value="' + esc(g.units || '') + '"' + dis + ' style="width:120px">' +
+      '<input type="number" id="tgC" min="0" placeholder="Clean returns goal" value="' + esc(g.clean || '') + '"' + dis + ' style="width:150px">' +
+      '<input type="text" id="tgR" placeholder="Team reward" value="' + esc(g.reward || '') + '"' + dis + ' style="flex:1;min-width:180px">' +
+      (OWNER ? '<button class="btn primary" data-act="tg-save">Save goal</button>' : '') + '</div>' +
+      '<p class="sub" style="margin-top:10px">So far this season: ' + esc(T.progress.units) + ' units and ' + esc(T.progress.clean) + ' clean returns.</p></div>';
+    return h;
+  }
+  function rosterSave(i) {
+    var g = function (k) { var el = document.getElementById(k + i); return el ? (el.type === 'checkbox' ? el.checked : el.value) : ''; };
+    var p = i === 'N' ? null : S.cache.roster.v.people[i];
+    var body = { email: p ? p.email : String(g('re')).trim(), name: g('rn'), level: g('rl'), manager: g('rm'), active: i === 'N' ? true : g('ra') };
+    if (!body.email) return toast('Enter their Google email');
+    api('/workpapers/api/kpi/roster', body).then(function () { toast(i === 'N' ? 'Added to the roster' : 'Saved'); reload('roster'); }).catch(function (e) { toast(e.message); });
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.id !== 'tgSeason') return;
+    delete S.cache.team; var key = e.target.value;
+    S.cache.team = { loading: true };
+    api('/workpapers/api/kpi/team?season=' + encodeURIComponent(key)).then(function (v) { S.cache.team = { v: v }; draw(); }).catch(function (err) { S.cache.team = { err: err.message }; draw(); });
+  });
+
+  /* ----- Workpapers firm settings ----- */
+  function vWorkpapers() {
+    var c = S.cache.firm || (S.cache.firm = { loading: true }, api('/workpapers/api/db/op', { op: 'get', path: 'data/firm/settings/main' }).then(function (j) { S.cache.firm = { v: j.data || {} }; draw(); }).catch(function (e) { S.cache.firm = { err: e.message }; draw(); }), S.cache.firm);
+    var h = '<h1>Workpapers settings</h1><p class="lede">Settings that apply to every workpaper in the firm.</p>' + ownerNote;
+    if (!c.v) return h + wait(c);
+    var f = c.v, dis = OWNER ? '' : ' disabled';
+    h += '<div class="card"><h2>Year-over-year flag</h2><p class="sub">A return line is flagged for the preparer when it changes from last year by more than both amounts.</p>' +
+      '<div class="row"><label class="row">More than <input type="number" id="yPct" min="0" step="any" value="' + esc(f.yoyPct != null ? f.yoyPct : 10) + '"' + dis + ' style="width:90px"> %</label>' +
+      '<label class="row">and more than $ <input type="number" id="yAmt" min="0" step="any" value="' + esc(f.yoyAmt != null ? f.yoyAmt : 1000) + '"' + dis + ' style="width:110px"></label>' +
+      (OWNER ? '<button class="btn primary" data-act="yoy-save">Save</button>' : '') + '</div>' +
+      (f.updatedAt ? '<p class="sub" style="margin-top:10px">Last changed ' + esc(new Date(f.updatedAt).toLocaleString()) + ' by ' + esc(f.updatedBy || '') + '</p>' : '') + '</div>';
+    h += '<div class="card"><h2>Personal preferences</h2><p class="sub">Appearance and where Workpapers opens are set by each person in Workpapers → Settings, in their own browser.</p></div>';
+    return h;
+  }
+  function yoySave() {
+    var pc = Number(document.getElementById('yPct').value), am = Number(document.getElementById('yAmt').value);
+    if (!(pc > 0 && pc < 1000) || !(am >= 0)) return toast('Enter a percent above 0 and a dollar amount.');
+    var cur = (S.cache.firm && S.cache.firm.v) || {};
+    var data = Object.assign({}, cur, { yoyPct: pc, yoyAmt: am, updatedBy: U.email, updatedAt: new Date().toISOString() });
+    api('/workpapers/api/db/op', { op: 'set', path: 'data/firm/settings/main', data: data }).then(function () { toast('Workpapers settings saved'); delete S.cache.firm; draw(); }).catch(function (e) { toast(e.message); });
+  }
+
+  /* ----- Return groups & Drive ----- */
+  function vGroups() {
+    var c = load('setup', '/api/admin/setup');
+    var h = '<h1>Return groups &amp; Drive</h1><p class="lede">Each client belongs to one return group. Its files are saved in that group\'s folder in the 09_TAX VAULT shared drive, one folder per client with a subfolder per tax year.</p>';
+    if (!c.v) return h + wait(c);
+    h += '<div class="card"><table><thead><tr><th>Return group</th><th>Who can see it</th><th>Drive folder</th></tr></thead><tbody>' + c.v.returnGroups.map(function (g) {
+      return '<tr><td><b>' + esc(g.name) + '</b></td><td class="mono">' + (g.groups.length ? g.groups.map(esc).join('<br>') : '<span class="muted">' + esc(g.note || 'Not set') + '</span>') + '</td><td>' + (g.folder ? '<a href="' + esc(g.folder) + '" target="_blank" rel="noopener">Open in Google Drive</a>' : '<span class="muted">Not set</span>') + '</td></tr>';
+    }).join('') + '</tbody></table><p class="sub" style="margin-top:12px">People join a return group through its Google Group. An owner moves a client to another group from the client\'s workpaper; its Drive folder and every tax year move with it.</p></div>';
+    return h;
+  }
+
+  /* ----- TaxDome ----- */
+  function vTaxDome() {
+    var c = load('td', '/api/admin/taxdome');
+    var h = '<h1>TaxDome</h1><p class="lede">One connection to TaxDome for every Stratvian Tax app. The key stays on the server; nobody\'s browser sees it.</p>' + ownerNote;
+    if (!c.v) return h + wait(c);
+    var d = c.v;
+    if (!d.configured) {
+      return h + '<div class="card"><h2>Connect TaxDome</h2><p class="sub">Not connected yet. The firm owner does these three steps; Claude never sees the key.</p>' +
+        '<ol style="margin:0 0 0 18px;padding:0;line-height:1.7"><li>In TaxDome, go to <b>Settings &gt; API &amp; MCP</b>, click <b>Create API key</b>, name it <i>Stratvian Tax</i>. Give it <b>Read</b> on clients, contacts, notes, jobs, pipelines, tasks, documents, checklists, organizers, tax returns and team members, and <b>Manage</b> on jobs (to move them). Copy the key.</li>' +
+        '<li>In Cloud Shell, store it as a secret (paste the key when it waits, then press Enter and Ctrl-D):<pre class="mono" style="white-space:pre-wrap;background:#f3f0e6;padding:10px;border-radius:8px">gcloud secrets create taxdome-api-key --data-file=-\ngcloud secrets add-iam-policy-binding taxdome-api-key --member=serviceAccount:planner-run@stratvian-planner-515808.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor</pre></li>' +
+        '<li>Point the service at it, with your TaxDome address (the part before .taxdome.com):<pre class="mono" style="white-space:pre-wrap;background:#f3f0e6;padding:10px;border-radius:8px">gcloud run services update stratvian-planner --region us-central1 --update-secrets TAXDOME_API_KEY=taxdome-api-key:latest --update-env-vars TAXDOME_SUBDOMAIN=YOUR-SUBDOMAIN</pre></li></ol>' +
+        '<p class="sub" style="margin-top:10px">Then reload this page. If the service runs as a different service account, use that one in step 2.</p></div>';
+    }
+    h += '<div class="card"><h2>Connection</h2>' + (d.ok
+      ? '<div class="row"><span class="pill green">Connected</span><span>' + esc(d.subdomain) + '.taxdome.com · acts as <b>' + esc(d.me.name || d.me.email) + '</b>' + (d.me.firm ? ' · ' + esc(d.me.firm) : '') + '</span></div><p class="sub" style="margin-top:8px">TaxDome lets the key reach only what this person can reach in TaxDome.</p>'
+      : '<div class="row"><span class="pill red">Not working</span><span>' + esc(d.error || '') + '</span></div>') +
+      '<div class="row" style="margin-top:10px"><button class="btn" data-act="td-test">Test again</button></div></div>';
+    if (!d.ok) return h;
+    var stages = d.stages || [], pipes = {};
+    stages.forEach(function (s) { (pipes[s.pipelineId] = pipes[s.pipelineId] || { name: s.pipeline, stages: [] }).stages.push(s); });
+    var dis = OWNER ? '' : ' disabled';
+    h += '<div class="card"><h2>Move TaxDome jobs at Workpapers milestones</h2><p class="sub">Pick the stage a client\'s job moves to when its workpaper reaches each milestone. Leave a stage blank to leave that milestone alone. If the stage runs automations (client emails, invoices, engagement letters) or the job has unfinished items, the job does not move until a reviewer or manager approves it on the workpaper\'s TaxDome Job page.</p>' +
+      (d.stagesError ? '<div class="banner">' + esc(d.stagesError) + '</div>' : '') +
+      (Object.keys(pipes).length ? '<table><thead><tr><th>Pipeline</th>' + d.milestones.map(function (m) { return '<th>' + esc(m.l) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        Object.keys(pipes).sort(function (a, b) { return pipes[a].name.localeCompare(pipes[b].name); }).map(function (pid) {
+          var p = pipes[pid], cur = d.stageMap[pid] || {};
+          return '<tr><td><b>' + esc(p.name || 'Pipeline ' + pid) + '</b></td>' + d.milestones.map(function (m) {
+            return '<td><select data-tdmap="' + esc(pid) + ':' + m.k + '"' + dis + '><option value="">Don\'t move</option>' + p.stages.map(function (s) { return '<option value="' + esc(s.id) + '"' + (String(cur[m.k]) === s.id ? ' selected' : '') + '>' + esc(s.title) + '</option>'; }).join('') + '</select></td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table>' : '<div class="empty">No pipelines came back from TaxDome.</div>') +
+      (OWNER ? '<div class="row" style="margin-top:12px"><button class="btn primary" data-act="td-save">Save stage map</button>' + (d.updatedAt ? '<span class="muted">Last changed ' + esc(new Date(d.updatedAt).toLocaleString()) + ' by ' + esc(d.updatedBy || '') + '</span>' : '') + '</div>' : '') + '</div>';
+    h += '<div class="card"><h2>What uses TaxDome</h2><ul style="margin:0 0 0 18px;padding:0;line-height:1.7">' +
+      '<li><b>Workpapers:</b> links each workpaper to its TaxDome client, makes the document checklist its request list, compares TaxDome files with the workpaper, and shows the TaxDome Job and TaxDome Jobs pages.</li>' +
+      '<li><b>Tax Plans:</b> a new client can be picked from TaxDome, so names and IDs match.</li>' +
+      '<li><b>Pod &amp; Firm:</b> each person\'s open and overdue TaxDome jobs, matched by their sign-in email.</li></ul>' +
+      '<p class="sub" style="margin-top:8px">TaxDome\'s API doesn\'t hand over file contents, email bodies or organizer answers yet, so those still come in by upload.</p></div>';
+    return h;
+  }
+
+  /* ----- Data export ----- */
+  function vExport() {
+    var h = '<h1>Data export</h1><p class="lede">Staff scoring stats by month, for the Staff KPI Tracker sheet. Nothing is written to the sheet; you get a CSV to paste in.</p>';
+    if (!OWNER) return h + '<div class="banner info">Only an owner exports staff stats.</div>';
+    var c = load('export:' + (S.month || ''), '/workpapers/api/kpi/export' + (S.month ? '?month=' + S.month : ''));
+    if (!c.v) return h + wait(c);
+    var d = c.v, pc = function (v) { return v == null ? '–' : Math.round(v * 100) + '%'; };
+    h += '<div class="card"><div class="row" style="justify-content:space-between"><div class="row"><select id="exMonth">' + (d.months.length ? d.months : [d.month]).map(function (m) { return '<option' + (m === d.month ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select><span class="muted">' + d.rows.length + ' people</span></div>' +
+      '<div class="row"><button class="btn" data-act="ex-csv" data-v="rows">Download staff stats CSV</button><button class="btn" data-act="ex-csv" data-v="criticals">Download Criticals CSV</button></div></div>' +
+      '<table style="margin-top:12px"><thead><tr><th>Name</th><th>Level</th><th>Returns</th><th>Units</th><th>Clean rate</th><th>Std / return</th><th>Criticals</th><th>Flags</th></tr></thead><tbody>' +
+      (d.rows.length ? d.rows.map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.level) + '</td><td>' + r.returns + '</td><td>' + r.units + '</td><td>' + pc(r.cleanRate) + '</td><td>' + (r.stdPerReturn == null ? '–' : r.stdPerReturn) + '</td><td>' + r.criticals + '</td><td>' + r.flags + ' (' + r.flagsConverted + ' converted)</td></tr>'; }).join('') : '<tr><td colspan="8" class="muted">Nobody on the roster yet.</td></tr>') +
+      '</tbody></table></div>';
+    return h;
+  }
+  function csv(rows) {
+    if (!rows.length) return '';
+    var keys = Object.keys(rows[0]), q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    return keys.join(',') + '\n' + rows.map(function (r) { return keys.map(function (k) { return q(r[k]); }).join(','); }).join('\n');
+  }
+  document.addEventListener('change', function (e) { if (e.target.id === 'exMonth') { S.month = e.target.value; draw(); } });
+
+  /* ----- Setup & services ----- */
+  function vSetup() {
+    var c = load('setup', '/api/admin/setup');
+    var h = '<h1>Setup &amp; services</h1><p class="lede">How this copy of Stratvian Tax is set up. These are set on the Cloud Run service, not here, and no secret is ever shown.</p>';
+    if (!c.v) return h + wait(c);
+    var v = c.v;
+    h += '<div class="card"><div class="grid">' +
+      '<div class="tile"><b>Firm</b>' + esc(v.firmName) + '<div class="muted">Sign-in limited to @' + esc(v.domain) + '</div></div>' +
+      '<div class="tile"><b>Sign-in</b>' + esc(v.signIn) + '</div>' +
+      '<div class="tile"><b>Version</b><span class="mono">' + esc(v.build) + '</span></div></div></div>';
+    h += '<div class="card"><h2>Services</h2><table><tbody>' + v.services.map(function (s) { return '<tr><td style="width:180px"><b>' + esc(s.name) + '</b></td><td>' + (s.ok ? '<span class="pill green">Set up</span>' : '<span class="pill red">Not set up</span>') + '</td><td class="muted">' + esc(s.detail) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    return h;
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-tab],[data-ro],[data-act]') : null; if (!t) return;
+    if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); history.replaceState(null, '', '#' + S.tab); draw(); window.scrollTo(0, 0); return; }
+    if (t.hasAttribute('data-ro')) return rosterSave(t.getAttribute('data-ro'));
+    var a = t.getAttribute('data-act');
+    if (a === 'tg-save') {
+      api('/workpapers/api/kpi/settings', { season: document.getElementById('tgSeason').value, units: document.getElementById('tgU').value, clean: document.getElementById('tgC').value, reward: document.getElementById('tgR').value })
+        .then(function () { toast('Team goal saved'); reload('team'); }).catch(function (err) { toast(err.message); });
+    }
+    if (a === 'yoy-save') yoySave();
+    if (a === 'td-test') reload('td');
+    if (a === 'td-save') {
+      var map = {};
+      document.querySelectorAll('[data-tdmap]').forEach(function (el) { var k = el.getAttribute('data-tdmap').split(':'); if (el.value) { (map[k[0]] = map[k[0]] || {})[k[1]] = el.value; } });
+      api('/api/admin/taxdome/stages', { stageMap: map }).then(function () { toast('Stage map saved'); reload('td'); }).catch(function (err) { toast(err.message); });
+    }
+    if (a === 'ex-csv') {
+      var d = S.cache['export:' + (S.month || '')].v, which = t.getAttribute('data-v');
+      var blob = new Blob([csv(d[which])], { type: 'text/csv' }), url = URL.createObjectURL(blob), link = document.createElement('a');
+      link.href = url; link.download = (which === 'rows' ? 'staff-stats-' : 'criticals-') + d.month + '.csv'; document.body.appendChild(link); link.click(); link.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+  });
+  window.addEventListener('hashchange', function () { var k = location.hash.slice(1); if (SECTIONS.some(function (x) { return x[0] === k; })) { S.tab = k; draw(); } });
+  draw();
+})();
+</script>
+</body>
+</html>

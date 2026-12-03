@@ -1,0 +1,5 @@
+node_modules
+.env*
+planner-export*.json
+*.csv
+!test-data/*.csv

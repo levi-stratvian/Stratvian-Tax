@@ -1,0 +1,29 @@
+# Stratvian Tax: build and deploy on every push to main (a Cloud Build trigger runs this).
+# 1. Run the tests. A failing test stops here and the live site stays as it was.
+# 2. Build the container from the Dockerfile and store it in Artifact Registry.
+# 3. Deploy it to Cloud Run. Env vars, secrets, IAP and the service account stay as they are
+#    on the service; only the code changes.
+steps:
+  - id: test
+    name: node:22
+    entrypoint: bash
+    args: ['-c', 'npm ci --ignore-scripts && npm test']
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '$_IMAGE:$COMMIT_SHA', '.']
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '$_IMAGE:$COMMIT_SHA']
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ['run', 'deploy', '$_SERVICE', '--image', '$_IMAGE:$COMMIT_SHA', '--region', '$_REGION', '--quiet']
+substitutions:
+  _SERVICE: stratvian-planner
+  _REGION: us-central1
+  _IMAGE: us-central1-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/stratvian-planner
+images: ['$_IMAGE:$COMMIT_SHA']
+options:
+  logging: CLOUD_LOGGING_ONLY
+  dynamicSubstitutions: true
+timeout: 1200s

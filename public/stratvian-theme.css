@@ -1,0 +1,70 @@
+/* Stratvian Tax: one look for every app (Dec 2).
+   Forest green sidebar with gold, a warm cream page and the gold Stratvian logo from the brand
+   files (Primary Logo - Gold), the same colors as the Tax Plans client page. Each app keeps its
+   own fonts: Tax Plans its serif headings, Workpapers and Admin their Inter / Plus Jakarta Sans.
+   Loaded after each app's own CSS; Workpapers' dark gray theme (html.wp-dark) is left alone. */
+:root{
+  --sv-forest:#173f36; --sv-forest-2:#1e564a; --sv-gold:#f0bd47; --sv-gold-soft:#e3c97a;
+  --sv-cream:#f7f6f1; --sv-cream-2:#f3f0e6; --sv-line:#e1e6e4;
+  --sv-side-ink:#d7e0dc; --sv-side-faint:#9fb3ac; --sv-side-rule:rgba(255,255,255,.14);
+}
+
+/* ---------- the logo lockup (apps-menu.js StratvianApps.brand()) ---------- */
+.sv-brand{display:flex;align-items:center;gap:11px;padding:6px 8px 18px;border-bottom:1px solid var(--sv-side-rule)}
+.sv-brand .sv-mark{height:40px;width:auto;flex:none;display:block;fill:var(--sv-gold)}
+.sv-brand .sv-lockup{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.sv-brand .sv-word{height:16px;width:auto;max-width:100%;display:block;fill:var(--sv-gold)}
+.sv-brand .sv-tag{font:600 9.5px/1 Inter,system-ui,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:var(--sv-gold-soft)}
+
+/* ---------- shared sidebar look ---------- */
+.sv-side,
+#listShell .ls-side,
+html:not(.wp-dark) .sidebar{background:var(--sv-forest)!important;border-right:0!important;color:var(--sv-side-ink)}
+
+/* ---------- Tax Plans client list (the light list shell) ---------- */
+#listShell{background:var(--sv-cream)}
+#listShell .ls-brand{border-bottom-color:var(--sv-side-rule)}
+#listShell .ls-label{color:var(--sv-side-faint);font-size:10px;letter-spacing:.16em;text-transform:uppercase}
+#listShell .ls-nav button{color:var(--sv-side-ink)}
+#listShell .ls-nav button:hover{background:rgba(255,255,255,.08);color:#fff}
+#listShell .ls-nav button.active{background:rgba(227,201,122,.16);color:var(--sv-gold-soft);box-shadow:inset 3px 0 0 var(--sv-gold-soft)}
+#listShell .ls-nav .cnt,#listShell .ls-nav button.active .cnt{color:var(--sv-side-faint)}
+#listShell .ls-foot{border-top-color:var(--sv-side-rule)}
+#listShell .ls-who .wl{color:var(--sv-side-faint)}
+#listShell .ls-who .wn{color:#fff}
+#listShell .ls-av{background:var(--sv-gold-soft);color:var(--sv-forest)}
+#listShell .ls-logout{background:transparent;border-color:var(--sv-side-rule);color:var(--sv-side-ink)}
+#listShell .ls-logout:hover{border-color:var(--sv-gold-soft);color:var(--sv-gold-soft)}
+#listShell .ls-head{background:var(--sv-cream)}
+#listShell table.ls-tbl th{background:var(--sv-forest);color:#fff}
+
+/* ---------- Workpapers (light theme only) ---------- */
+html:not(.wp-dark){
+  --bg:#f7f6f1; --panel-2:#fbfaf6; --line:#e1e6e4; --line-2:#ece9df; --paper-2:#f3f0e6;
+  --accent:#173f36; --accent-2:#1e564a; --accent-soft:#e6ede9; --head:#173f36; --wordmark:#173f36;
+  --gold-soft:#f8efd6;
+}
+html:not(.wp-dark) .side-brand{border-bottom-color:var(--sv-side-rule)}
+html:not(.wp-dark) .sidebar .nav-label{color:var(--sv-side-faint);font-size:10px;letter-spacing:.16em;text-transform:uppercase}
+html:not(.wp-dark) .sidebar .side-nav button{color:var(--sv-side-ink)}
+html:not(.wp-dark) .sidebar .side-nav button:hover{background:rgba(255,255,255,.08);color:#fff}
+html:not(.wp-dark) .sidebar .side-nav button.active{background:rgba(227,201,122,.16);color:var(--sv-gold-soft);box-shadow:inset 3px 0 0 var(--sv-gold-soft)}
+html:not(.wp-dark) .sidebar .side-nav .cnt,html:not(.wp-dark) .sidebar .side-nav button.active .cnt{color:var(--sv-side-faint)}
+html:not(.wp-dark) .sidebar .side-nav .cnt.hot{color:#f3a08c}
+html:not(.wp-dark) .sidebar .side-foot{border-top-color:var(--sv-side-rule)}
+html:not(.wp-dark) .sidebar .who{color:var(--sv-side-ink)}
+html:not(.wp-dark) .sidebar .who:hover,html:not(.wp-dark) .sidebar .who.active{background:rgba(255,255,255,.08);border-color:transparent}
+html:not(.wp-dark) .sidebar .who .wl{color:var(--sv-side-faint)}
+html:not(.wp-dark) .sidebar .who .wn{color:#fff}
+html:not(.wp-dark) .sidebar .who .chev{stroke:var(--sv-side-faint)}
+html:not(.wp-dark) .sidebar .avatar{background:var(--sv-gold-soft);color:var(--sv-forest)}
+html:not(.wp-dark) .sidebar .btn{background:transparent;border-color:var(--sv-side-rule);color:var(--sv-side-ink)}
+html:not(.wp-dark) .sidebar .btn:hover{border-color:var(--sv-gold-soft);color:var(--sv-gold-soft);background:transparent}
+/* The staff-scoring week bar in the sidebar */
+html:not(.wp-dark) .sidebar .kpi-nwk{border-color:var(--sv-side-rule)}
+html:not(.wp-dark) .sidebar .kpi-nwk:hover{border-color:var(--sv-gold-soft)}
+html:not(.wp-dark) .sidebar .kpi-nwk .ln{color:var(--sv-side-faint)}
+html:not(.wp-dark) .sidebar .kpi-nwk .ln b{color:#fff}
+/* Page header sits on the cream page, like Tax Plans */
+html:not(.wp-dark) .pagehead{background:var(--sv-cream)}
+html:not(.wp-dark) .panel-h{background:var(--panel-2)}
