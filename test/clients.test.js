@@ -134,6 +134,9 @@ test('clients: planning comes from a planning meeting tag or the Planning Client
   td.clientsAll.find(c => c.id === 3).tag_ids.push(20);
   const c = buildClients(td, { now: NOW });
   assert.deepStrictEqual(c.relationships.find(r => r.name === 'Lee, Sam').planning, ['Planning']);
+  td.clientsAll.find(c => c.id === 3).tag_ids = [];
+  td.clientsAll.find(c => c.id === 3).custom_fields = [{ id: 119414, value: 'No planning' }];
+  assert.deepStrictEqual(buildClients(td, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, []);
   td.clientsAll.find(c => c.id === 3).custom_fields = [{ id: 119414, value: 'Personal' }];
   assert.deepStrictEqual(buildClients(td, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, ['Personal']);
 });

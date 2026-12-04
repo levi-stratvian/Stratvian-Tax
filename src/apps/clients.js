@@ -96,7 +96,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     const latest = retJobs.filter(x => !year || x.year === year || (!x.year && x.created > nowMs - 400 * DAY));
     const returns = {}; latest.forEach(x => { const t = returnType(x.pipeline); returns[t] = (returns[t] || 0) + 1; });
     const planJobs = jobInfo.filter(x => planningType(x.pipeline) && x.created > nowMs - 400 * DAY);
-    const planField = cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.planningTypeFieldId || 119414)) || {}).value).filter(Boolean)[0];
+    const planField = cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.planningTypeFieldId || 119414)) || {}).value).filter(v => v && !/^(no|none)\b/i.test(String(v)))[0];
     const R = g.flatMap(id => roleBy[id] || []);
     // Planning clients: a Quarterly Planning job, the Planning Client Type field, or a "Planning: Q…" meeting tag.
     const planTag = [...tags].some(t => /^planning: q/i.test(t));
