@@ -49,7 +49,7 @@ const norm = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/
 /** "Smith, Pat" and "Pat Smith" read the same. */
 const nameKeys = s => { const n = norm(s); if (!n) return []; const parts = String(s || '').split(','); const flip = parts.length === 2 ? norm(parts[1] + ' ' + parts[0]) : ''; return [...new Set([n, flip].filter(x => x && x.length >= 4))]; };
 
-function buildClients(tdIn, { now, settings, deals = [] } = {}) {
+function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   const td = tdIn && !tdIn.error ? tdIn : { stages: [], members: [], tags: [], clientsAll: [], links: [], proposals: [], bills: [], jobs: [], assignments: [] };
   if (!tdIn && !deals.length) return { connected: false };
   const nowMs = now ? Date.parse(now) : Date.now();
@@ -98,10 +98,10 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
     const planJobs = jobInfo.filter(x => planningType(x.pipeline) && x.created > nowMs - 400 * DAY);
     const planField = cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.planningTypeFieldId || 119414)) || {}).value).filter(Boolean)[0];
     const R = g.flatMap(id => roleBy[id] || []);
-    const planRole = R.some(a => isRole(a, /^planning$/i));
-    const planTag = [...tags].some(t => /^(tax planning|planning: q)/i.test(t));
+    // Planning clients: a Quarterly Planning job, the Planning Client Type field, or a "Planning: Q…" meeting tag.
+    const planTag = [...tags].some(t => /^planning: q/i.test(t));
     let planTypes = [...new Set(planJobs.map(x => planningType(x.pipeline)))];
-    if (!planTypes.length && (planRole || planField || planTag)) planTypes = [String(planField || 'Planning')];
+    if (!planTypes.length && (planField || planTag)) planTypes = [String(planField || 'Planning')];
 
     // Annual fee from the latest signed letter's invoices (a payment plan is annualized).
     let fee = 0;
@@ -122,7 +122,9 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
       const oneOff = mine.filter(b => !b.recurring_invoice_id).reduce((s, b) => s + num(b.amount), 0);
       fee = planned + oneOff;
     }
-    fee = Math.max(fee, B.filter(b => (ts(b.posted_at) || 0) > nowMs - 365 * DAY).reduce((s, b) => s + num(b.amount), 0));
+    const planAnnual = fee;
+    const td12 = B.filter(b => (ts(b.posted_at) || 0) > nowMs - 365 * DAY).reduce((s, b) => s + num(b.amount), 0);
+    fee = Math.max(fee, td12);
 
     const primary = cs.slice().sort((a, b) => (a.account_type === 'individual' ? -1 : 1) - (b.account_type === 'individual' ? -1 : 1))[0];
     const ams = R.filter(a => isRole(a, /^account manager$/i));
@@ -136,7 +138,7 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
       start: iso(start), startMonth: ym(start), prospect, onboarding: onboardingOpen.map(x => x.stage).filter(Boolean),
       year, returns, returnCount: latest.length, planning: planTypes, planningCount: planTypes.length ? 1 : 0,
       fee: Math.round(fee), size: sizeOf(fee), manager, team, referral,
-      strategyOnly: tags.has('Strategy Only'), lanes: ['Tax Compliance'], sources: ['TaxDome'], deals: [], tdFee: Math.round(fee), laneStart: start ? { 'Tax Compliance': iso(start) } : {},
+      strategyOnly: tags.has('Strategy Only'), lanes: ['Tax Compliance'], sources: ['TaxDome'], deals: [], tdFee: Math.round(fee), _plan: Math.round(planAnnual), _td12: Math.round(td12), laneStart: start ? { 'Tax Compliance': iso(start) } : {},
       _keys: [...new Set(cs.flatMap(c => nameKeys(c.company_name || c.account_name)))],
     });
   }
@@ -173,7 +175,21 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
     if (when && (!r.laneStart[d.lane] || iso(when) < r.laneStart[d.lane])) r.laneStart[d.lane] = iso(when);
     if (!r.sources.includes('TaxDome')) { r.fee += d.amount || 0; r.size = sizeOf(r.fee); }
   }
-  rels.forEach(r => { delete r._keys; });
+  // HubSpot invoices for the same client in the last 12 months count toward its annual fee (some clients pay through HubSpot).
+  for (const i of invoices || []) {
+    if (i.source !== 'HubSpot' || !i.issued || Date.parse(i.issued) < nowMs - 365 * DAY) continue;
+    const r = findRel({ company: i.company, name: i.deal || '' });
+    if (!r || r.tdFee === undefined || !r.sources.includes('TaxDome')) continue;
+    r._hs12 = (r._hs12 || 0) + (i.billed || 0);
+  }
+  rels.forEach(r => {
+    if (r.sources.includes('TaxDome') && r._hs12) {
+      const f = Math.round(Math.max(r._plan || 0, (r._td12 || 0) + r._hs12, r.tdFee || 0));
+      r.tdFee = f; r.fee = f; r.size = sizeOf(f);
+      if (!r.sources.includes('HubSpot')) r.sources.push('HubSpot');
+    }
+    delete r._keys; delete r._plan; delete r._td12; delete r._hs12;
+  });
 
   const clientsNow = rels.filter(r => !r.prospect);
   const months = [];

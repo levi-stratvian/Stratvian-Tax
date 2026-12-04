@@ -125,10 +125,10 @@ test('clients: HubSpot deals join the matching TaxDome relationship or become ne
   assert.deepStrictEqual([ng.startMonth, ng.fee, ng.size, ng.lanes[0]], ['2026-12', 4000, '$3k–5k', 'Tax Compliance']);
 });
 
-test('clients: planning comes from the Planning role, tags or the Planning Client Type field when there is no planning job', () => {
+test('clients: planning comes from a planning meeting tag or the Planning Client Type field when there is no planning job (not the Planning role)', () => {
   const t2 = JSON.parse(JSON.stringify(TD));
   t2.roleAssignments.push({ client_id: 3, account_role_id: 10506, actor_type: 'Employee', actor_id: 3 });
-  assert.deepStrictEqual(buildClients(t2, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, ['Planning']);
+  assert.deepStrictEqual(buildClients(t2, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, []);
   const td = JSON.parse(JSON.stringify(TD));
   td.tags.push({ id: 20, name: 'Planning: Q1 Jan' });
   td.clientsAll.find(c => c.id === 3).tag_ids.push(20);
@@ -136,4 +136,12 @@ test('clients: planning comes from the Planning role, tags or the Planning Clien
   assert.deepStrictEqual(c.relationships.find(r => r.name === 'Lee, Sam').planning, ['Planning']);
   td.clientsAll.find(c => c.id === 3).custom_fields = [{ id: 119414, value: 'Personal' }];
   assert.deepStrictEqual(buildClients(td, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, ['Personal']);
+});
+
+test('clients: HubSpot invoices for the same client add to its annual fee', () => {
+  const invoices = [{ source: 'HubSpot', company: 'Sam Lee', deal: '', issued: '2026-06-01', billed: 2000 }, { source: 'HubSpot', company: 'Sam Lee', issued: '2025-01-01', billed: 9999 }];
+  const c = buildClients(TD, { now: NOW, invoices });
+  const lee = c.relationships.find(r => r.name === 'Lee, Sam');
+  assert.strictEqual(lee.fee, 4500); assert.strictEqual(lee.size, '$3k–5k');
+  assert.deepStrictEqual(lee.sources, ['TaxDome', 'HubSpot']);
 });

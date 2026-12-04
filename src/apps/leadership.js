@@ -475,7 +475,7 @@ function makeLeadershipRouter({ hubspot, taxdome, store, clock }) {
     const now = clock ? clock() : undefined;
     const b = build(Object.assign(data, { td, laneMap: (lanes && lanes.map) || null, now, recordUrl: hsOn ? hs.recordUrl : undefined }));
     return Object.assign({ configured: true, portalId: hsOn ? hs.portalId : '', hubspot: hsOn, taxdome: tdOn }, b,
-      { clients: buildClients(tdOn ? td : null, { now, settings: cset, deals: b.deals }) });
+      { clients: buildClients(tdOn ? td : null, { now, settings: cset, deals: b.deals, invoices: b.invoices }) });
   }));
 
   // Owners choose which lane each HubSpot pipeline belongs to.
