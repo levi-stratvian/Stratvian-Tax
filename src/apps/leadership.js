@@ -13,6 +13,7 @@
 
 const express = require('express');
 const { atLeast, HttpError, requireCsrf } = require('../auth');
+const { buildClients, DEFAULTS: CLIENT_DEFAULTS } = require('./clients');
 
 const DAY = 86400000;
 /** Lanes are the firm's QBO classes. HubSpot pipelines map to a lane by name unless an owner sets it. */
@@ -413,7 +414,22 @@ async function fetchTaxDome(td) {
       for (const c of (p && p.data) || []) clients.push(c);
     }
     const members = await td.members().catch(() => []);
-    return { proposals, bills, overdueIds: overdue.map(b => b.id), clients, members };
+    // For the client capacity tracker: every client, how they're linked, their jobs and teams.
+    const since = new Date(Date.now() - 800 * DAY).toISOString();
+    const [clientsAll, links, jobs, stages, tags] = await Promise.all([
+      td.all('/clients', {}, 20, TTL).catch(() => clients),
+      td.all('/contact_links', {}, 30, TTL).catch(() => []),
+      td.all('/jobs', { filter: { created_at: { gte: since } } }, 40, TTL).catch(() => []),
+      td.stages().catch(() => []),
+      td.all('/tags', {}, 5, 3600).catch(() => []),
+    ]);
+    const activeIds = clientsAll.filter(c => !c.archived_at).map(c => String(c.id));
+    const assignments = [];
+    for (let i = 0; i < activeIds.length; i += 100) {
+      const part = await td.all('/client_assignments', { filter: { client_id: { in: activeIds.slice(i, i + 100) } } }, 10, TTL).catch(() => []);
+      for (const a of part) assignments.push(a);
+    }
+    return { proposals, bills, overdueIds: overdue.map(b => b.id), clients, members, clientsAll, links, jobs, stages, tags, assignments };
   } catch (e) {
     return { error: 'TaxDome: ' + (e && e.message ? e.message : 'couldn\'t read proposals and invoices') };
   }
@@ -450,9 +466,12 @@ function makeLeadershipRouter({ hubspot, taxdome, store, clock }) {
     const hsOn = !!(hs && hs.configured), tdOn = !!(taxdome && taxdome.configured);
     if (!hsOn && !tdOn) return { configured: false };
     if (req.query.refresh === '1' && hsOn) hs.clearCache();
-    const [data, td, lanes] = await Promise.all([hsOn ? fetchAll(hs) : {}, tdOn ? fetchTaxDome(taxdome) : null, store ? store.getDoc('leadership/lanes').catch(() => null) : null]);
+    const [data, td, lanes, cset] = await Promise.all([hsOn ? fetchAll(hs) : {}, tdOn ? fetchTaxDome(taxdome) : null,
+      store ? store.getDoc('leadership/lanes').catch(() => null) : null, store ? store.getDoc('leadership/clients').catch(() => null) : null]);
+    const now = clock ? clock() : undefined;
     return Object.assign({ configured: true, portalId: hsOn ? hs.portalId : '', hubspot: hsOn, taxdome: tdOn },
-      build(Object.assign(data, { td, laneMap: (lanes && lanes.map) || null, now: clock ? clock() : undefined, recordUrl: hsOn ? hs.recordUrl : undefined })));
+      build(Object.assign(data, { td, laneMap: (lanes && lanes.map) || null, now, recordUrl: hsOn ? hs.recordUrl : undefined })),
+      { clients: tdOn ? buildClients(td, { now, settings: cset }) : { connected: false } });
   }));
 
   // Owners choose which lane each HubSpot pipeline belongs to.
@@ -466,6 +485,19 @@ function makeLeadershipRouter({ hubspot, taxdome, store, clock }) {
     }
     await store.setDoc('leadership/lanes', { map, updatedAt: new Date().toISOString(), updatedBy: req.user.email || req.user.id || '' });
     return { ok: true, map };
+  }));
+
+  // Owners set the monthly new-client goal and each tax manager's capacity.
+  router.post('/api/leadership/clients-settings', requireCsrf, wrap(async req => {
+    if (!atLeast(req.user, 'Owner')) throw new HttpError(403, 'Only an owner sets the client goal and capacity.');
+    if (!store) throw new HttpError(503, 'Settings can\'t be saved right now.');
+    const b = req.body || {};
+    const goal = Math.round(Number(b.goal));
+    if (!(goal >= 1 && goal <= 500)) throw new HttpError(400, 'The monthly goal must be between 1 and 500 new clients.');
+    const managers = (Array.isArray(b.managers) ? b.managers : []).slice(0, 20).map(m => ({ name: String((m && m.name) || '').trim().slice(0, 80), capacity: m && m.capacity !== '' && m.capacity != null && Number(m.capacity) > 0 ? Math.round(Number(m.capacity)) : null })).filter(m => m.name);
+    const doc = { goal, managers, updatedAt: new Date().toISOString(), updatedBy: req.user.email || '' };
+    await store.setDoc('leadership/clients', doc);
+    return { ok: true, goal, managers };
   }));
 
   return router;

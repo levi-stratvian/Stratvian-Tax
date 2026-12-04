@@ -1,0 +1,165 @@
+'use strict';
+/* Stratvian Leadership: client capacity and onboarding, from TaxDome (read-only).
+
+   A relationship is every TaxDome client account that shares a contact (a household and its
+   businesses). For each relationship:
+     Became a client  the first of: an engagement letter signed, an invoice issued, a return job opened.
+     Returns          return jobs (Tax Return - 1040, 1120S, 1065, 1120, 1041, 990, 706) for its latest
+                      tax year. Staff returns (1040 Employee Benefit) and R&D reviews are left out.
+     Planning         jobs in the Quarterly Planning pipelines (Personal, Personal + Business, Multi-owner).
+     Annual fee       the latest signed engagement letter's payment plan (installment x a year's
+                      installments), or its invoices, or else what was billed in the last 12 months.
+   Staff-only relationships (Stratvian Team tag, or only Employee Benefit returns) are left out. */
+
+const DAY = 86400000;
+const ts = v => { const n = v ? Date.parse(v) : NaN; return Number.isFinite(n) ? n : null; };
+const iso = t => (t ? new Date(t).toISOString().slice(0, 10) : null);
+const ym = t => (t ? new Date(t).toISOString().slice(0, 7) : null);
+const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const SIZES = [['Under $3k', 0, 3000], ['$3k–5k', 3000, 5000], ['$5k–10k', 5000, 10000], ['$10k–20k', 10000, 20000], ['$20k+', 20000, Infinity]];
+const sizeOf = fee => { if (!fee) return 'Unknown'; const s = SIZES.find(x => fee >= x[1] && fee < x[2]); return s ? s[0] : 'Unknown'; };
+const DEFAULTS = { goal: 20, managers: [] };
+
+function returnType(pipeline) {
+  const m = /^Tax Return\s*-\s*(.+)$/i.exec(String(pipeline || '').trim());
+  if (!m) return null;
+  const t = m[1].trim();
+  if (/employee benefit|r&d|r & d/i.test(t)) return null;
+  return t.replace(/^1120S$/i, '1120-S');
+}
+const planningType = pipeline => { const m = /^Quarterly Planning\s*-\s*(.+)$/i.exec(String(pipeline || '')); return m ? m[1].trim() : null; };
+const isOnboarding = pipeline => /^onboarding$/i.test(String(pipeline || '').trim());
+
+/** Group client ids that share a contact (union-find). */
+function groupClients(clientIds, links) {
+  const parent = {};
+  const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; };
+  clientIds.forEach(id => { parent[id] = id; });
+  const byContact = {};
+  for (const l of links || []) { const c = String(l.client_id), k = String(l.contact_id); if (!(c in parent)) continue; (byContact[k] = byContact[k] || []).push(c); }
+  Object.values(byContact).forEach(list => list.slice(1).forEach(c => union(list[0], c)));
+  const groups = {};
+  clientIds.forEach(id => { const r = find(id); (groups[r] = groups[r] || []).push(id); });
+  return Object.values(groups);
+}
+
+function buildClients(td, { now, settings } = {}) {
+  if (!td || td.error) return { connected: false, error: td && td.error ? td.error : null };
+  const nowMs = now ? Date.parse(now) : Date.now();
+  const S = Object.assign({}, DEFAULTS, settings || {});
+  const goal = Number(S.goal) > 0 ? Number(S.goal) : DEFAULTS.goal;
+  const stageInfo = {}; for (const s of td.stages || []) stageInfo[String(s.id)] = s;
+  const memberName = {}; for (const m of td.members || []) memberName[m.type + ':' + m.id] = m.name || m.email || '';
+  const tagName = {}; for (const t of td.tags || []) tagName[String(t.id)] = t.name || '';
+
+  const clients = (td.clientsAll || td.clients || []).filter(c => !c.archived_at);
+  const cById = {}; clients.forEach(c => { cById[String(c.id)] = c; });
+  const groups = groupClients(Object.keys(cById), td.links);
+
+  // Index everything by client.
+  const by = (list, key) => { const m = {}; for (const x of list || []) { const k = String(x[key] || ''); (m[k] = m[k] || []).push(x); } return m; };
+  const props = by(td.proposals, 'client_id'), bills = by(td.bills, 'client_id'), jobs = by(td.jobs, 'client_id'), assign = by(td.assignments, 'client_id');
+  const managers = (S.managers && S.managers.length ? S.managers : (td.members || []).filter(m => /^(aman|dan|dugan|levi)\b/i.test(m.name || '')).map(m => ({ name: m.name, capacity: null })));
+  const mgrNames = managers.map(m => m.name);
+
+  const rels = [];
+  for (const g of groups) {
+    const cs = g.map(id => cById[id]);
+    const tags = new Set(); cs.forEach(c => (c.tag_ids || []).forEach(t => tags.add(tagName[String(t)] || '')));
+    const P = g.flatMap(id => props[id] || []), B = g.flatMap(id => bills[id] || []).filter(b => !['draft', 'scheduled'].includes(String(b.status))), J = g.flatMap(id => jobs[id] || []);
+    const jobInfo = J.map(j => { const s = stageInfo[String(j.pipeline_stage_id)] || {}; const y = /^(\d{4})\b/.exec(j.name || ''); return { j, pipeline: s.pipeline || '', stage: s.title || '', year: y ? Number(y[1]) : null, created: ts(j.created_at), done: !!j.completed_at }; });
+    const retJobs = jobInfo.filter(x => returnType(x.pipeline));
+    const staffOnly = tags.has('Stratvian Team') || (jobInfo.some(x => /employee benefit/i.test(x.pipeline)) && !retJobs.length && !P.length);
+    if (staffOnly) continue;
+    const signed = P.filter(p => ['signed', 'deposit_required'].includes(String(p.state)));
+    const sigAt = p => { const t = (p.signatures || []).map(x => ts(x.signed_at)).filter(Boolean); return t.length ? Math.max(...t) : ts(p.updated_at) || ts(p.created_at); };
+    const starts = [...signed.map(sigAt), ...B.map(b => ts(b.posted_at) || ts(b.created_at)), ...retJobs.map(x => x.created)].filter(Boolean);
+    const start = starts.length ? Math.min(...starts) : null;
+    const onboardingOpen = jobInfo.filter(x => isOnboarding(x.pipeline) && !x.done);
+    const prospect = !start;
+    if (prospect && !onboardingOpen.length) continue; // neither a client nor being onboarded
+
+    // Returns for the latest tax year on file.
+    const years = retJobs.map(x => x.year).filter(Boolean);
+    const year = years.length ? Math.max(...years) : null;
+    const latest = retJobs.filter(x => !year || x.year === year || (!x.year && x.created > nowMs - 400 * DAY));
+    const returns = {}; latest.forEach(x => { const t = returnType(x.pipeline); returns[t] = (returns[t] || 0) + 1; });
+    const planJobs = jobInfo.filter(x => planningType(x.pipeline) && x.created > nowMs - 400 * DAY);
+    const planTypes = [...new Set(planJobs.map(x => planningType(x.pipeline)))];
+
+    // Annual fee from the latest signed letter's invoices (a payment plan is annualized).
+    let fee = 0;
+    const lastSigned = signed.slice().sort((a, b) => (ts(b.created_at) || 0) - (ts(a.created_at) || 0))[0];
+    if (lastSigned) {
+      const from = (ts(lastSigned.created_at) || 0) - 60000;
+      const mine = B.filter(b => (ts(b.created_at) || 0) >= from);
+      const plans = {}; mine.forEach(b => { if (b.recurring_invoice_id) (plans[b.recurring_invoice_id] = plans[b.recurring_invoice_id] || []).push(b); });
+      let planned = 0;
+      for (const list of Object.values(plans)) {
+        list.sort((a, b) => (ts(a.posted_at) || 0) - (ts(b.posted_at) || 0));
+        const gaps = []; for (let k = 1; k < list.length; k++) gaps.push(Math.max(1, Math.round(((ts(list[k].posted_at) || 0) - (ts(list[k - 1].posted_at) || 0)) / (30.44 * DAY))));
+        gaps.sort((a, b) => a - b);
+        const every = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 3;
+        planned += num(list[list.length - 1].amount) * Math.max(1, Math.round(12 / every));
+      }
+      const oneOff = mine.filter(b => !b.recurring_invoice_id).reduce((s, b) => s + num(b.amount), 0);
+      fee = planned + oneOff;
+    }
+    if (!fee) fee = B.filter(b => (ts(b.posted_at) || 0) > nowMs - 365 * DAY).reduce((s, b) => s + num(b.amount), 0);
+
+    const primary = cs.slice().sort((a, b) => (a.account_type === 'individual' ? -1 : 1) - (b.account_type === 'individual' ? -1 : 1))[0];
+    const team = [...new Set(g.flatMap(id => (assign[id] || []).map(a => memberName[(a.actor_type || 'Employee') + ':' + a.actor_id]).filter(Boolean)))];
+    const manager = team.find(n => mgrNames.includes(n)) || '';
+    const referral = [...tags].filter(t => /referral/i.test(t)).map(t => t.replace(/\s*-?\s*Referral\s*-?\s*/i, ' ').trim()).concat(cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.referralFieldId || 110772)) || {}).value).filter(Boolean))[0] || '';
+    rels.push({
+      id: g.slice().sort()[0], name: (primary.company_name || primary.account_name || 'Client'), accounts: cs.map(c => c.company_name || c.account_name).filter(Boolean),
+      start: iso(start), startMonth: ym(start), prospect, onboarding: onboardingOpen.map(x => x.stage).filter(Boolean),
+      year, returns, returnCount: latest.length, planning: planTypes, planningCount: planTypes.length ? 1 : 0,
+      fee: Math.round(fee), size: sizeOf(fee), manager, team, referral,
+      strategyOnly: tags.has('Strategy Only'),
+    });
+  }
+
+  const clientsNow = rels.filter(r => !r.prospect);
+  const months = [];
+  const d0 = new Date(nowMs);
+  for (let i = 11; i >= 0; i--) months.push(new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+  const sizeNames = SIZES.map(s => s[0]).concat(['Unknown']);
+  const byMonth = months.map(m => {
+    const n = clientsNow.filter(r => r.startMonth === m);
+    const sizes = {}; sizeNames.forEach(s => { sizes[s] = n.filter(r => r.size === s).length; });
+    return { month: m, clients: n.length, goal, returns: n.reduce((s, r) => s + r.returnCount, 0), planning: n.filter(r => r.planningCount).length, fees: n.reduce((s, r) => s + r.fee, 0), sizes, started: 0 };
+  });
+  // Onboarding jobs opened each month (prospects entering the funnel)
+  const onbJobs = (td.jobs || []).filter(j => isOnboarding((stageInfo[String(j.pipeline_stage_id)] || {}).pipeline));
+  byMonth.forEach(b => { b.started = onbJobs.filter(j => ym(ts(j.created_at)) === b.month).length; });
+  const onbStages = {};
+  onbJobs.filter(j => !j.completed_at).forEach(j => { const s = (stageInfo[String(j.pipeline_stage_id)] || {}); const k = s.title || 'Unknown'; (onbStages[k] = onbStages[k] || { stage: k, order: s.order || 0, count: 0 }).count++; });
+
+  const thisMonth = months[months.length - 1];
+  const sum = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0);
+  const returnsByType = {}; clientsNow.forEach(r => Object.entries(r.returns).forEach(([k, v]) => { returnsByType[k] = (returnsByType[k] || 0) + v; }));
+  const planByType = {}; clientsNow.forEach(r => r.planning.forEach(p => { planByType[p] = (planByType[p] || 0) + 1; }));
+  const capacity = managers.map(m => {
+    const mine = clientsNow.filter(r => r.manager === m.name);
+    return { name: m.name, capacity: m.capacity || null, relationships: mine.length, returns: sum(mine, r => r.returnCount), planning: mine.filter(r => r.planningCount).length, fees: sum(mine, r => r.fee), newThisYear: mine.filter(r => (r.start || '').slice(0, 4) === thisMonth.slice(0, 4)).length };
+  });
+  const unassigned = clientsNow.filter(r => !r.manager);
+  if (unassigned.length) capacity.push({ name: 'No tax manager', capacity: null, relationships: unassigned.length, returns: sum(unassigned, r => r.returnCount), planning: unassigned.filter(r => r.planningCount).length, fees: sum(unassigned, r => r.fee), newThisYear: unassigned.filter(r => (r.start || '').slice(0, 4) === thisMonth.slice(0, 4)).length });
+  const last12 = byMonth.reduce((s, b) => s + b.clients, 0);
+
+  return {
+    connected: true, goal, managers, sizes: sizeNames,
+    totals: {
+      relationships: clientsNow.length, returns: sum(clientsNow, r => r.returnCount), planning: clientsNow.filter(r => r.planningCount).length,
+      fees: sum(clientsNow, r => r.fee), avgFee: Math.round(sum(clientsNow, r => r.fee) / (clientsNow.filter(r => r.fee).length || 1)),
+      newThisMonth: byMonth[byMonth.length - 1].clients, newLastMonth: byMonth[byMonth.length - 2].clients, avg12: Math.round(last12 / 12 * 10) / 10,
+      inOnboarding: Object.values(onbStages).reduce((s, x) => s + x.count, 0), returnsByType, planByType,
+    },
+    byMonth, onboardingStages: Object.values(onbStages).sort((a, b) => a.order - b.order), capacity,
+    relationships: rels.sort((a, b) => (b.start || '9999').localeCompare(a.start || '9999')),
+  };
+}
+
+module.exports = { buildClients, groupClients, returnType, planningType, sizeOf, SIZES, DEFAULTS };

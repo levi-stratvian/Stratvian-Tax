@@ -211,6 +211,7 @@ test('leadership route: TaxDome alone is enough, and it only reads', async () =>
     all: async (path, input) => { seen.push(path); return path === '/proposals' ? TD.proposals : path === '/bills' ? TD.bills.filter(b => TD.overdueIds.includes(b.id)) : []; },
     get: async (path, input) => { seen.push(path); return path === '/bills' ? { data: TD.bills, meta: {} } : path === '/clients' ? { data: TD.clients } : { data: [] }; },
     members: async () => TD.members,
+    stages: async () => [],
   };
   const wp = { store: memoryStore(), callClaude: async () => ({ text: '' }), takeSlot: async () => true };
   const srv = createApp({ clock: () => NOW, hubspot: makeHubSpot({ env: {} }), taxdome: td, workpapers: wp }).listen(0);
@@ -220,7 +221,8 @@ test('leadership route: TaxDome alone is enough, and it only reads', async () =>
     assert.strictEqual(r.status, 200);
     assert.strictEqual(r.body.hubspot, false); assert.strictEqual(r.body.taxdome, true);
     assert.strictEqual(r.body.deals.length, 4);
-    assert.ok(seen.every(p => ['/proposals', '/bills', '/clients'].includes(p)));
+    assert.ok(seen.every(p => ['/proposals', '/bills', '/clients', '/contact_links', '/jobs', '/tags', '/client_assignments'].includes(p)), seen.join());
+    assert.strictEqual(r.body.clients.connected, true);
   } finally { srv.closeAllConnections && srv.closeAllConnections(); srv.close(); }
 });
 

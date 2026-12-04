@@ -104,6 +104,7 @@
   'use strict';
   if (window.StratvianApps) { document.getElementById('brand').innerHTML = window.StratvianApps.brand('Leadership'); window.StratvianApps.mount(document.getElementById('appsMenu'), 'leadership'); }
   var OWNER = (window.CURRENT_USER || {}).role === 'Owner';
+  var cMonth = '', cList = 'new', cq = '';
   var D = null, lane = decodeURIComponent((location.hash.match(/lane=([^&]+)/) || [])[1] || 'Tax Compliance'), pipe = '', owner = '', src = '', step = '', list = 'awaiting', q = '';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -184,6 +185,7 @@
     var h = '<h1>Stratvian Leadership</h1><p class="lede">Engagements sent, signed, paid and still to come' + (lane === 'All' ? ' across every lane' : ' in <b>' + esc(lane) + '</b>') + (pipe ? ' · ' + esc(pipe) : '') + (owner ? ' · ' + esc(owner) : '') + '. From ' + [D.hubspot ? 'HubSpot' : '', D.taxdome ? 'TaxDome' : ''].filter(Boolean).join(' and ') + ', as of ' + new Date(D.asOf).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.</p>';
     h += '<div class="lanes">' + D.lanes.concat(['All']).map(function (l) { return '<button data-lane="' + esc(l) + '" class="' + (l === lane ? 'on' : '') + '">' + esc(l === 'All' ? 'All lanes' : l) + '<span class="c">' + n0(l === 'All' ? D.deals.filter(function (r) { return !r.lost; }).length : (counts[l] || 0)) + '</span></button>'; }).join('') + '</div>';
     var S = D.sources || {};
+    if ((lane === 'Tax Compliance' || lane === 'All') && D.clients && D.clients.connected) h += clientsSection(D.clients);
     if (S.taxdome && S.taxdome.error) h += '<div class="banner">TaxDome proposals and invoices aren’t included: ' + esc(S.taxdome.error) + '</div>';
 
     var next90 = sum(P.filter(function (p) { return (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; }), function (p) { return p.amount; });
@@ -227,6 +229,86 @@
       '</div><input id="q" type="search" placeholder="Search engagement, client or owner" value="' + esc(q) + '"></div><div class="scroll">' + listTable(rows, open) + '</div></div>';
     if (OWNER) h += laneSettings();
     $('main').innerHTML = h;
+  }
+
+  /* ---------- Client capacity & onboarding ---------- */
+  var SZC = { 'Under $3k': '#c4ccc7', '$3k–5k': '#9cc3a8', '$5k–10k': '#3f8f6b', '$10k–20k': '#2c6e8f', '$20k+': '#173f36', 'Unknown': '#e6e1d3' };
+  function clientsSection(C) {
+    var T = C.totals, goal = C.goal, cur = C.byMonth[C.byMonth.length - 1];
+    var pctGoal = Math.min(100, Math.round(cur.clients / goal * 100));
+    var h = '<div class="card" style="border:2px solid var(--forest)"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 style="font-size:18px">Client capacity &amp; onboarding</h2><span class="muted" style="font-size:12.5px">From TaxDome. A client is a relationship: a household and its businesses.</span></div>';
+    h += '<div class="tiles" style="margin:12px 0 14px">' +
+      '<div class="tile"><div class="k">New clients this month</div><div class="v">' + cur.clients + '<span style="font-size:15px;color:var(--muted)"> / ' + goal + '</span></div><div class="mini" style="height:8px;margin-top:6px"><i style="width:' + pctGoal + '%;background:' + (cur.clients >= goal ? 'var(--c3)' : 'var(--gold)') + '"></i></div><div class="d">' + (cur.clients >= goal ? 'Goal hit 🎉' : (goal - cur.clients) + ' to go') + ' · ' + kmoney(cur.fees) + ' a year added</div></div>' +
+      tile('Last month', n0(T.newLastMonth), 'Goal ' + goal + ' · 12-month avg ' + T.avg12) +
+      tile('In onboarding now', n0(T.inOnboarding), 'Open Onboarding jobs') +
+      tile('Client relationships', n0(T.relationships), kmoney(T.fees) + ' a year · avg ' + kmoney(T.avgFee)) +
+      tile('Returns', n0(T.returns), Object.keys(T.returnsByType).sort(function (a, b) { return T.returnsByType[b] - T.returnsByType[a]; }).slice(0, 4).map(function (k) { return T.returnsByType[k] + ' ' + k; }).join(' · ')) +
+      tile('Planning engagements', n0(T.planning), Object.keys(T.planByType).map(function (k) { return T.planByType[k] + ' ' + k; }).join(' · ') || 'Quarterly planning') + '</div>';
+
+    // New clients by month, stacked by size, with the goal line
+    var W = 760, H = 230, L = 34, B = 40, Tp = 16, w = (W - L - 8) / C.byMonth.length;
+    var max = Math.max(goal * 1.15, Math.max.apply(null, C.byMonth.map(function (b) { return b.clients; })) * 1.1, 1);
+    var y = function (v) { return Tp + (H - Tp - B) * (1 - v / max); };
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="New clients by month against the goal">';
+    [0, goal / 2, goal].forEach(function (v) { svg += '<text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + Math.round(v) + '</text>'; });
+    C.byMonth.forEach(function (b, i) {
+      var x = L + i * w + w * .2, bw = w * .6, base = H - B;
+      C.sizes.forEach(function (sz) { var n = b.sizes[sz] || 0; if (!n) return; var hh = (H - Tp - B) * n / max; base -= hh; svg += '<rect data-cmonth="' + b.month + '" style="cursor:pointer" x="' + x + '" y="' + base + '" width="' + bw + '" height="' + hh + '" fill="' + SZC[sz] + '" stroke="#fff" stroke-width="1"><title>' + mon(b.month) + ': ' + n + ' new at ' + sz + '</title></rect>'; });
+      if (cMonth === b.month) svg += '<rect x="' + (x - 3) + '" y="' + Tp + '" width="' + (bw + 6) + '" height="' + (H - Tp - B) + '" fill="none" stroke="var(--ink)" stroke-dasharray="3 3" rx="4"/>';
+      svg += '<text x="' + (x + bw / 2) + '" y="' + (y(b.clients) - 5) + '" text-anchor="middle" style="fill:var(--ink);font-weight:700;font-size:12px">' + b.clients + '</text>';
+      svg += '<text x="' + (L + i * w + w / 2) + '" y="' + (H - 22) + '" text-anchor="middle">' + mon(b.month) + '</text>';
+      svg += '<text x="' + (L + i * w + w / 2) + '" y="' + (H - 8) + '" text-anchor="middle" style="font-size:10px">' + (b.fees ? kmoney(b.fees) : '') + '</text>';
+    });
+    svg += '<line x1="' + L + '" x2="' + (W - 8) + '" y1="' + y(goal) + '" y2="' + y(goal) + '" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="' + (W - 10) + '" y="' + (y(goal) - 5) + '" text-anchor="end" style="fill:var(--red);font-weight:600">Goal ' + goal + ' a month</text></svg>';
+    h += '<div class="two" style="grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)"><div class="chart"><h2>New clients by month</h2><p class="sub">Stacked by annual fee; the figure under each month is the yearly fees those new clients bring. Click a month to list its clients. ' +
+      C.sizes.map(function (sz) { return '<span class="sw" style="background:' + SZC[sz] + ';margin-left:6px"></span>' + esc(sz); }).join(' ') + '</p>' + svg + '</div>';
+
+    // Size mix
+    var all = C.relationships.filter(function (r) { return !r.prospect; });
+    var yrAgo = C.byMonth[0].month;
+    var newer = all.filter(function (r) { return r.startMonth && r.startMonth >= yrAgo; });
+    var mix = function (list) { var tot = list.length || 1; return '<div class="bar" style="height:22px">' + C.sizes.map(function (sz) { var n = list.filter(function (r) { return r.size === sz; }).length; return n ? '<i style="width:' + (n / tot * 100) + '%;background:' + SZC[sz] + '" title="' + esc(sz + ': ' + n) + '"></i>' : ''; }).join('') + '</div>'; };
+    h += '<div><h2>Client size</h2><p class="sub">Annual fee per relationship.</p>' +
+      '<div style="font-size:12.5px;margin:10px 0 4px"><b>New in the last 12 months</b> · ' + newer.length + ' · avg ' + kmoney(sum(newer, function (r) { return r.fee; }) / (newer.filter(function (r) { return r.fee; }).length || 1)) + '</div>' + mix(newer) +
+      '<div style="font-size:12.5px;margin:14px 0 4px"><b>All clients</b> · ' + all.length + ' · avg ' + kmoney(T.avgFee) + '</div>' + mix(all) +
+      '<table style="margin-top:12px"><thead><tr><th>Size</th><th class="n">Clients</th><th class="n">New (12 mo)</th><th class="n">Annual fees</th></tr></thead><tbody>' + C.sizes.map(function (sz) { var a = all.filter(function (r) { return r.size === sz; }); return '<tr><td><span class="sw" style="background:' + SZC[sz] + '"></span>' + esc(sz) + '</td><td class="n">' + a.length + '</td><td class="n">' + newer.filter(function (r) { return r.size === sz; }).length + '</td><td class="n">' + kmoney(sum(a, function (r) { return r.fee; })) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+
+    // Month by month
+    h += '<h2 style="margin-top:18px">Month by month</h2><div class="scroll"><table><thead><tr><th>Month</th><th class="n">Started onboarding</th><th class="n">New clients</th><th>vs goal</th><th class="n">Returns</th><th class="n">Planning</th><th class="n">Annual fees added</th><th class="n">Avg fee</th></tr></thead><tbody>' +
+      C.byMonth.slice().reverse().map(function (b) { var pct = Math.round(b.clients / goal * 100); return '<tr class="click' + (cMonth === b.month ? ' sel' : '') + '" data-cmonth="' + b.month + '"><td>' + new Date(b.month + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) + '</td><td class="n">' + b.started + '</td><td class="n"><b>' + b.clients + '</b></td><td><div style="display:flex;align-items:center;gap:8px"><div class="mini" style="width:110px"><i style="width:' + Math.min(100, pct) + '%;background:' + (pct >= 100 ? 'var(--c3)' : pct >= 60 ? 'var(--gold)' : 'var(--red)') + '"></i></div><span class="muted">' + pct + '%</span></div></td><td class="n">' + b.returns + '</td><td class="n">' + b.planning + '</td><td class="n">' + (b.fees ? money(b.fees) : '–') + '</td><td class="n">' + (b.clients ? kmoney(b.fees / b.clients) : '–') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+
+    // Capacity by tax manager + onboarding now
+    h += '<div class="two" style="margin-top:18px;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)"><div><h2>Capacity by tax manager</h2><p class="sub">Client relationships each tax manager is on in TaxDome' + (OWNER ? '; set each one\'s capacity below.' : '.') + '</p><div class="scroll"><table><thead><tr><th>Tax manager</th><th class="n">Clients</th><th>Load</th><th class="n">Returns</th><th class="n">Planning</th><th class="n">New this year</th><th class="n">Annual fees</th></tr></thead><tbody>' +
+      C.capacity.map(function (m) { var pct = m.capacity ? Math.round(m.relationships / m.capacity * 100) : null; return '<tr><td>' + esc(m.name) + '</td><td class="n"><b>' + m.relationships + '</b>' + (m.capacity ? '<span class="muted"> / ' + m.capacity + '</span>' : '') + '</td><td>' + (pct == null ? '<span class="muted">No capacity set</span>' : '<div style="display:flex;align-items:center;gap:8px"><div class="mini" style="width:100px"><i style="width:' + Math.min(100, pct) + '%;background:' + (pct >= 100 ? 'var(--red)' : pct >= 85 ? 'var(--gold)' : 'var(--c3)') + '"></i></div><span class="muted">' + pct + '%</span></div>') + '</td><td class="n">' + m.returns + '</td><td class="n">' + m.planning + '</td><td class="n">' + m.newThisYear + '</td><td class="n">' + kmoney(m.fees) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
+      '<div><h2>Onboarding now</h2><p class="sub">Open jobs in the TaxDome Onboarding pipeline, by stage.</p>' + (C.onboardingStages.length ? C.onboardingStages.map(function (st) { var mx = Math.max.apply(null, C.onboardingStages.map(function (x) { return x.count; })); return '<div style="display:grid;grid-template-columns:150px 1fr 30px;gap:8px;align-items:center;margin:8px 0;font-size:13px"><span>' + esc(st.stage) + '</span><div class="mini" style="height:12px"><i style="width:' + (st.count / mx * 100) + '%;background:var(--c2)"></i></div><b style="text-align:right">' + st.count + '</b></div>'; }).join('') : '<div class="empty">No one in onboarding.</div>') + '</div></div>';
+
+    // Client list
+    var lst = C.relationships.filter(function (r) {
+      if (cMonth) return r.startMonth === cMonth;
+      if (cList === 'new') return !r.prospect && r.startMonth >= yrAgo;
+      if (cList === 'onboarding') return r.onboarding.length;
+      return !r.prospect;
+    }).filter(function (r) { return !cq || (r.name + ' ' + r.accounts.join(' ') + ' ' + r.manager + ' ' + r.referral).toLowerCase().indexOf(cq.toLowerCase()) >= 0; });
+    h += '<h2 style="margin-top:18px">Clients</h2><div class="tools"><div class="tabs">' + (cMonth ? '<button class="chip on" data-cmonth="' + cMonth + '">' + new Date(cMonth + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) + ' ✕</button>' : '') +
+      [['new', 'New in the last 12 months'], ['onboarding', 'In onboarding'], ['all', 'All clients']].map(function (t) { return '<button class="chip' + (!cMonth && cList === t[0] ? ' on' : '') + '" data-clist="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
+      '</div><input id="cq" type="search" placeholder="Search client, tax manager or referral" value="' + esc(cq) + '"></div>';
+    h += lst.length ? '<div class="scroll" style="max-height:520px;overflow:auto"><table><thead><tr><th>Client</th><th>Became a client</th><th>Returns</th><th>Planning</th><th class="n">Annual fee</th><th>Size</th><th>Tax manager</th><th>Referral</th></tr></thead><tbody>' + lst.slice(0, 500).map(function (r) {
+      var rets = Object.keys(r.returns).map(function (k) { return (r.returns[k] > 1 ? r.returns[k] + '× ' : '') + k; }).join(', ');
+      return '<tr><td><b>' + esc(r.name) + '</b>' + (r.accounts.length > 1 ? '<div class="muted" style="font-size:12px">' + esc(r.accounts.filter(function (a) { return a !== r.name; }).join(', ')) + '</div>' : '') + (r.strategyOnly ? ' <span class="pill">Strategy only</span>' : '') + '</td><td>' + (r.prospect ? '<span class="pill amber">Onboarding: ' + esc(r.onboarding[0] || '') + '</span>' : fmtDate(r.start)) + '</td><td>' + (r.returnCount ? '<b>' + r.returnCount + '</b> <span class="muted">' + esc(rets) + (r.year ? ' (' + r.year + ')' : '') + '</span>' : '–') + '</td><td>' + (r.planning.length ? esc(r.planning.join(', ')) : '–') + '</td><td class="n">' + (r.fee ? money(r.fee) : '–') + '</td><td><span class="sw" style="background:' + SZC[r.size] + '"></span>' + esc(r.size) + '</td><td>' + esc(r.manager || '–') + '</td><td>' + esc(r.referral || '–') + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">No clients here.</div>';
+    if (OWNER) h += '<details class="set" style="margin-top:14px"><summary>Goal and tax manager capacity</summary><div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label style="font-size:12.5px">New clients a month<br><input id="cgoal" type="number" min="1" max="500" value="' + goal + '" style="width:90px;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px"></label></div>' +
+      '<table style="margin-top:10px;max-width:520px"><thead><tr><th>Tax manager (as named in TaxDome)</th><th class="n">Capacity (clients)</th></tr></thead><tbody>' + C.managers.concat([{ name: '', capacity: null }]).map(function (m) { return '<tr><td><input data-mgr value="' + esc(m.name) + '" placeholder="Add a tax manager" style="width:100%;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px"></td><td class="n"><input data-cap type="number" min="0" value="' + (m.capacity || '') + '" style="width:90px;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px"></td></tr>'; }).join('') +
+      '</tbody></table><button class="side-btn" style="width:auto;background:var(--forest);color:#fff;margin-top:10px" id="saveClients" type="button">Save</button></details>';
+    return h + '</div>';
+  }
+  async function saveClients() {
+    var names = document.querySelectorAll('[data-mgr]'), caps = document.querySelectorAll('[data-cap]'), managers = [];
+    names.forEach(function (n, i) { if (n.value.trim()) managers.push({ name: n.value.trim(), capacity: caps[i].value }); });
+    try {
+      var r = await fetch('/api/leadership/clients-settings', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: JSON.stringify({ goal: $('cgoal').value, managers: managers }) });
+      var j = await r.json(); if (!r.ok) throw new Error(j.error || 'Couldn’t save.');
+      load(false);
+    } catch (e) { alert(e.message); }
   }
   function projTable(P) {
     var soon = P.filter(function (p) { return (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; });
@@ -294,6 +376,9 @@
   }
   document.addEventListener('click', function (e) {
     if (e.target.id === 'saveLanes') return saveLanes();
+    if (e.target.id === 'saveClients') return saveClients();
+    var cm = e.target.closest('[data-cmonth],[data-clist]');
+    if (cm) { if (cm.dataset.cmonth) cMonth = cMonth === cm.dataset.cmonth ? '' : cm.dataset.cmonth; else { cList = cm.dataset.clist; cMonth = ''; } render(); return; }
     var t = e.target.closest('[data-lane],[data-step],[data-list],[data-pipe],[data-clear]'); if (!t) return;
     if (t.dataset.lane) { lane = t.dataset.lane; pipe = ''; owner = ''; step = ''; history.replaceState(null, '', '#lane=' + encodeURIComponent(lane)); filters(); }
     else if (t.dataset.clear) { e.preventDefault(); step = ''; }
@@ -302,7 +387,7 @@
     else if (t.dataset.pipe !== undefined) { pipe = pipe === t.dataset.pipe ? '' : t.dataset.pipe; filters(); }
     render();
   });
-  document.addEventListener('input', function (e) { if (e.target.id === 'q') { q = e.target.value; var pos = e.target.selectionStart; render(); var i = $('q'); i.focus(); i.setSelectionRange(pos, pos); } });
+  document.addEventListener('input', function (e) { if (e.target.id === 'cq') { cq = e.target.value; var p2 = e.target.selectionStart; render(); var c = $('cq'); c.focus(); c.setSelectionRange(p2, p2); return; } if (e.target.id === 'q') { q = e.target.value; var pos = e.target.selectionStart; render(); var i = $('q'); i.focus(); i.setSelectionRange(pos, pos); } });
   $('fPipe').addEventListener('change', function () { pipe = this.value; render(); });
   $('fOwner').addEventListener('change', function () { owner = this.value; render(); });
   $('fSrc').addEventListener('change', function () { src = this.value; render(); });

@@ -1,0 +1,97 @@
+'use strict';
+/* Stratvian Leadership: client capacity and onboarding (TaxDome, read-only). */
+const test = require('node:test');
+const assert = require('node:assert');
+const { buildClients, groupClients, returnType, sizeOf } = require('../src/apps/clients');
+
+const NOW = '2026-12-04T12:00:00Z';
+const STAGES = [
+  { id: 1, title: 'Prepare', pipeline: 'Tax Return - 1040', order: 1 },
+  { id: 2, title: 'Prepare', pipeline: 'Tax Return - 1120S', order: 1 },
+  { id: 3, title: 'Prepare', pipeline: 'Tax Return - 1040 (Employee Benefit)', order: 1 },
+  { id: 4, title: 'Q1', pipeline: 'Quarterly Planning - Personal + Business', order: 1 },
+  { id: 5, title: 'Initial review', pipeline: 'Onboarding', order: 1 },
+  { id: 6, title: 'Proposal sent', pipeline: 'Onboarding', order: 2 },
+  { id: 7, title: 'Review', pipeline: 'Tax Return - R&D Tax Credit Review', order: 1 },
+];
+const TD = {
+  stages: STAGES,
+  members: [{ type: 'Employee', id: '1', name: 'Dugan Sanders' }, { type: 'Employee', id: '2', name: 'Aman Amani' }, { type: 'Employee', id: '3', name: 'Clover Stout' }],
+  tags: [{ id: 10, name: 'Stratvian Team' }, { id: 11, name: 'BNI Referral - Dina Y.' }, { id: 12, name: 'Prospect' }],
+  clientsAll: [
+    { id: 1, account_name: 'Smith, Pat', account_type: 'individual', tag_ids: [11] },
+    { id: 2, account_name: 'Smith Plumbing LLC', company_name: 'Smith Plumbing LLC', account_type: 'company', tag_ids: [] },
+    { id: 3, account_name: 'Lee, Sam', account_type: 'individual', tag_ids: [] },
+    { id: 4, account_name: 'Staff, Jo', account_type: 'individual', tag_ids: [10] },
+    { id: 5, account_name: 'Prospect, New', account_type: 'individual', tag_ids: [12] },
+    { id: 6, account_name: 'Old, Archived', account_type: 'individual', tag_ids: [], archived_at: '2026-01-01' },
+  ],
+  links: [{ client_id: 1, contact_id: 100 }, { client_id: 2, contact_id: 100 }, { client_id: 3, contact_id: 101 }, { client_id: 4, contact_id: 102 }, { client_id: 5, contact_id: 103 }],
+  proposals: [
+    // Smiths signed this month: a new client.
+    { id: 900, client_id: 1, state: 'signed', created_at: '2026-12-01T10:00:00Z', signatures: [{ signed_at: '2026-12-02T10:00:00Z' }] },
+    { id: 901, client_id: 3, state: 'signed', created_at: '2025-10-01T10:00:00Z', signatures: [{ signed_at: '2025-10-03T10:00:00Z' }] },
+  ],
+  bills: [
+    // Smith: a monthly plan of $600 = $7,200 a year.
+    { id: 1, client_id: 1, amount: 600, status: 'paid', recurring_invoice_id: 77, created_at: '2026-12-02T10:00:00Z', posted_at: '2026-10-03T00:00:00Z' },
+    { id: 2, client_id: 1, amount: 600, status: 'posted', recurring_invoice_id: 77, created_at: '2026-12-02T10:00:00Z', posted_at: '2026-11-03T00:00:00Z' },
+    // Lee: $2,500 billed this year, no plan.
+    { id: 3, client_id: 3, amount: 2500, status: 'paid', created_at: '2026-03-01T00:00:00Z', posted_at: '2026-03-01T00:00:00Z' },
+  ],
+  jobs: [
+    { id: 1, client_id: 1, name: '2026 - Smith, Pat', pipeline_stage_id: 1, created_at: '2026-12-03T00:00:00Z' },
+    { id: 2, client_id: 2, name: '2026 - Smith Plumbing LLC', pipeline_stage_id: 2, created_at: '2026-12-03T00:00:00Z' },
+    { id: 3, client_id: 2, name: 'Planning', pipeline_stage_id: 4, created_at: '2026-12-03T00:00:00Z' },
+    { id: 4, client_id: 3, name: '2025 - Lee, Sam', pipeline_stage_id: 1, created_at: '2025-12-03T00:00:00Z' },
+    { id: 5, client_id: 3, name: '2024 - Lee, Sam', pipeline_stage_id: 1, created_at: '2024-12-03T00:00:00Z' },
+    { id: 6, client_id: 3, name: 'R&D', pipeline_stage_id: 7, created_at: '2026-06-03T00:00:00Z' },
+    { id: 7, client_id: 4, name: '2026 - Staff, Jo', pipeline_stage_id: 3, created_at: '2026-12-03T00:00:00Z' },
+    { id: 8, client_id: 5, name: 'Onboarding', pipeline_stage_id: 6, created_at: '2026-12-01T00:00:00Z' },
+    { id: 9, client_id: 1, name: 'Onboarding', pipeline_stage_id: 5, created_at: '2026-11-20T00:00:00Z', completed_at: '2026-12-02T00:00:00Z' },
+  ],
+  assignments: [{ client_id: 1, actor_type: 'Employee', actor_id: 1 }, { client_id: 1, actor_type: 'Employee', actor_id: 3 }, { client_id: 3, actor_type: 'Employee', actor_id: 2 }],
+};
+
+test('relationships: accounts sharing a contact are one relationship', () => {
+  const g = groupClients(['1', '2', '3'], [{ client_id: 1, contact_id: 9 }, { client_id: 2, contact_id: 9 }, { client_id: 3, contact_id: 8 }]);
+  assert.deepStrictEqual(g.map(x => x.sort()).sort(), [['1', '2'], ['3']]);
+  assert.strictEqual(returnType('Tax Return - 1120S'), '1120-S');
+  assert.strictEqual(returnType('Tax Return - 1040 (Employee Benefit)'), null);
+  assert.strictEqual(returnType('Tax Return - R&D Amendments'), null);
+  assert.strictEqual(sizeOf(7200), '$5k–10k'); assert.strictEqual(sizeOf(0), 'Unknown');
+});
+
+test('clients: new this month, size, returns, planning, tax manager and onboarding', () => {
+  const c = buildClients(TD, { now: NOW });
+  assert.strictEqual(c.connected, true);
+  const smith = c.relationships.find(r => r.name === 'Smith, Pat');
+  assert.deepStrictEqual(smith.accounts.sort(), ['Smith Plumbing LLC', 'Smith, Pat']);
+  assert.strictEqual(smith.startMonth, '2026-10'); // first invoice (Oct) is earlier than the signature (Dec)
+  assert.strictEqual(smith.fee, 7200); assert.strictEqual(smith.size, '$5k–10k');
+  assert.deepStrictEqual(smith.returns, { '1040': 1, '1120-S': 1 }); assert.strictEqual(smith.returnCount, 2);
+  assert.deepStrictEqual(smith.planning, ['Personal + Business']);
+  assert.strictEqual(smith.manager, 'Dugan Sanders'); assert.strictEqual(smith.referral, 'BNI Dina Y.');
+  const lee = c.relationships.find(r => r.name === 'Lee, Sam');
+  assert.strictEqual(lee.year, 2025); assert.strictEqual(lee.returnCount, 1); assert.strictEqual(lee.fee, 2500); assert.strictEqual(lee.manager, 'Aman Amani');
+  assert.ok(!c.relationships.some(r => r.name === 'Staff, Jo'));
+  assert.ok(!c.relationships.some(r => r.name === 'Old, Archived'));
+  const pros = c.relationships.find(r => r.name === 'Prospect, New');
+  assert.strictEqual(pros.prospect, true); assert.deepStrictEqual(pros.onboarding, ['Proposal sent']);
+  assert.strictEqual(c.totals.relationships, 2); assert.strictEqual(c.totals.returns, 3); assert.strictEqual(c.totals.planning, 1);
+  assert.strictEqual(c.totals.inOnboarding, 1);
+  assert.strictEqual(c.goal, 20);
+  const oct = c.byMonth.find(b => b.month === '2026-10');
+  assert.strictEqual(oct.clients, 1); assert.strictEqual(oct.fees, 7200); assert.strictEqual(oct.sizes['$5k–10k'], 1);
+  assert.strictEqual(c.byMonth.find(b => b.month === '2026-12').started, 1);
+  assert.strictEqual(c.byMonth.find(b => b.month === '2026-11').started, 1);
+  const dugan = c.capacity.find(x => x.name === 'Dugan Sanders');
+  assert.deepStrictEqual([dugan.relationships, dugan.returns, dugan.planning], [1, 2, 1]);
+});
+
+test('clients: owners\' goal and capacity settings apply', () => {
+  const c = buildClients(TD, { now: NOW, settings: { goal: 25, managers: [{ name: 'Aman Amani', capacity: 60 }] } });
+  assert.strictEqual(c.goal, 25); assert.strictEqual(c.byMonth[0].goal, 25);
+  assert.deepStrictEqual(c.capacity.map(x => x.name), ['Aman Amani', 'No tax manager']);
+  assert.strictEqual(c.capacity[0].capacity, 60);
+});
