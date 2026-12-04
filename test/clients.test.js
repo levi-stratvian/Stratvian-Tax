@@ -202,3 +202,31 @@ test('matching: a HubSpot deal under a business name finds the client whose retu
   assert.strictEqual(t.fee, 7000);
   assert.strictEqual(t.start, '2026-10-23');
 });
+
+/* ---------- Projected revenue from contracts ---------- */
+const { projectContracted, cycleOf } = require('../src/apps/clients');
+test('projection from contracts: annual fee minus billed since Oct 1, on the plan rhythm or last year\'s pattern; not renewed and next year are estimates', () => {
+  const now = '2026-12-04T12:00:00Z';
+  assert.strictEqual(cycleOf(Date.parse(now)).year, 2026);
+  const rel = (name, fee, cycle) => ({ name, fee, prospect: false, sources: ['TaxDome'], manager: 'Dugan Sanders', cycle });
+  const C = { relationships: [
+    rel('Plan Co', 12000, { tdBilled: 3000, hsBilled: 0, every: 1, engaged: true }),     // 9,000 left, monthly Dec–Sep = 10 slots
+    rel('Lump Co', 6000, { tdBilled: 0, hsBilled: 1000, every: null, engaged: true }),   // 5,000 left, on the pattern
+    rel('Gone Co', 4000, { tdBilled: 0, hsBilled: 0, every: null, engaged: false }),     // not renewed: estimate
+    { name: 'HubSpot only', fee: 9000, prospect: false, sources: ['HubSpot'] },          // not a Tax Compliance contract here
+  ] };
+  // Last billing year's pattern: everything billed in March.
+  const invoices = [{ lane: 'Tax Compliance', issued: '2026-03-15', billed: 100 }];
+  const r = projectContracted(C, invoices, { now });
+  const by = (kind, client) => r.items.filter(i => i.kind === kind && i.client === client);
+  const plan = by('contracted', 'Plan Co');
+  assert.strictEqual(plan.length, 10); assert.strictEqual(plan.reduce((s, i) => s + i.amount, 0), 9000);
+  const lump = by('contracted', 'Lump Co');
+  assert.strictEqual(lump.length, 1); assert.strictEqual(lump[0].when.slice(0, 7), '2027-03'); assert.strictEqual(lump[0].amount, 5000);
+  const gone = by('renewal', 'Gone Co').filter(i => i.label.startsWith('Not renewed'));
+  assert.strictEqual(gone.reduce((s, i) => s + i.amount, 0), 4000);
+  // Oct–Nov 2027 are next billing year: estimates only (the March-only pattern gives them nothing here).
+  assert.ok(!r.items.some(i => i.kind === 'contracted' && i.when >= '2027-10-01'));
+  assert.ok(!r.items.some(i => i.client === 'HubSpot only'));
+  assert.strictEqual(r.notes.contracted, 14000); assert.strictEqual(r.notes.notRenewed, 1);
+});

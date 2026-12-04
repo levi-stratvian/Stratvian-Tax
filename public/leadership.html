@@ -110,7 +110,7 @@
   var sum = function (a, f) { return a.reduce(function (s, x) { return s + (f(x) || 0); }, 0); };
   var STEP = { notSent: 'var(--c0)', awaiting: 'var(--c1)', signedOpen: 'var(--c2)', paid: 'var(--c3)' };
   var STEPTXT = { notSent: '#33413a', awaiting: '#3b2d06' };
-  var PK = { late: ['Late invoices', 'var(--red)'], open: ['Open invoices', 'var(--c2)'], plan: ['Payment plan installments', 'var(--c3)'], unbilled: ['Signed, not billed yet', 'var(--gold)'] };
+  var PK = { late: ['Late invoices', 'var(--red)'], open: ['Open invoices', 'var(--c2)'], contracted: ['Contracted, still to bill', 'var(--c3)'], plan: ['Payment plans', '#7fb79a'], unbilled: ['Signed, not billed yet', 'var(--gold)'], renewal: ['Renewals (estimate)', '#d9d3c3'] };
 
   async function load(refresh) {
     try {
@@ -179,7 +179,7 @@
     if (D.clients && D.clients.connected) h += clientsSection(D.clients);
     if (S.taxdome && S.taxdome.error) h += '<div class="banner">TaxDome proposals and invoices aren’t included: ' + esc(S.taxdome.error) + '</div>';
 
-    var next90 = sum(P.filter(function (p) { return (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; }), function (p) { return p.amount; });
+    var next90 = sum(P.filter(function (p) { return p.kind !== 'renewal' && (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; }), function (p) { return p.amount; });
     var collectedYtd = sum(I.filter(function (i) { return i.isPaid && (i.paidOn || '').slice(0, 4) === yr; }), function (i) { return i.paid; });
     var avgPay = (function () { var a = I.map(function (i) { return i.daysToPay; }).filter(function (x) { return x != null; }); return a.length ? Math.round(sum(a, function (x) { return x; }) / a.length) : null; })();
     h += '<div class="tiles">' +
@@ -196,15 +196,19 @@
       steps.map(function (s) { var n = live.filter(function (r) { return stepOf(r) === s[0]; }).length; return '<div class="fstep' + (step === s[0] ? ' on' : '') + '" data-step="' + s[0] + '" style="background:' + STEP[s[0]] + ';color:' + (STEPTXT[s[0]] || '#fff') + '"><div class="n">' + n0(n) + '</div><div class="l">' + s[1] + ' · ' + (live.length ? Math.round(n / live.length * 100) : 0) + '%</div></div>'; }).join('') + '</div></div>';
 
     // Projected revenue
-    var ahead = monthsAhead(), pk = ['late', 'open', 'plan', 'unbilled'];
+    var ahead = monthsAhead(), pk = ['late', 'open', 'contracted', 'plan', 'unbilled', 'renewal'].filter(function (k) { return P.some(function (p) { return p.kind === k; }); });
     var cols = ahead.map(function (m) { var c = { month: m, labels: pk.map(function (k) { return PK[k][0]; }) }; pk.forEach(function (k) { c[k] = sum(P.filter(function (p) { return p.kind === k && p.when.slice(0, 7) === m; }), function (p) { return p.amount; }); }); return c; });
     var N = D.projectionNotes || {};
-    h += '<div class="card chart"><h2>Projected revenue</h2><p class="sub">Money still to come in from signed work, by the month it should arrive. ' + pk.map(function (k) { return '<span class="sw" style="background:' + PK[k][1] + ';margin-left:8px"></span>' + PK[k][0]; }).join(' ') +
-      '</p><div style="display:flex;gap:28px;flex-wrap:wrap;margin:4px 0 8px">' + pk.map(function (k) { return '<div><div class="muted" style="font-size:12px">' + PK[k][0] + '</div><div class="big">' + kmoney(sum(P.filter(function (p) { return p.kind === k; }), function (p) { return p.amount; })) + '</div></div>'; }).join('') +
-      '<div><div class="muted" style="font-size:12px">Next 12 months</div><div class="big">' + kmoney(sum(P, function (p) { return p.amount; })) + '</div></div></div>' +
+    var firm = sum(P.filter(function (p) { return p.kind !== 'renewal'; }), function (p) { return p.amount; }), est = sum(P.filter(function (p) { return p.kind === 'renewal'; }), function (p) { return p.amount; });
+    h += '<div class="card chart"><h2>Projected revenue</h2><p class="sub">What should come in over the next 12 months, by month. Grey is an estimate, not signed yet.</p>' +
+      '<div style="display:flex;gap:28px;flex-wrap:wrap;margin:4px 0 8px"><div><div class="muted" style="font-size:12px">Signed and billed or contracted</div><div class="big">' + kmoney(firm) + '</div></div>' +
+      '<div><div class="muted" style="font-size:12px">Plus renewals (estimate)</div><div class="big" style="color:var(--muted)">' + kmoney(est) + '</div></div>' +
+      '<div><div class="muted" style="font-size:12px">Collected, last 12 months</div><div class="big" style="color:var(--muted)">' + kmoney(sum(I.filter(function (i) { return i.isPaid && i.paidOn && (Date.parse(D.asOf) - Date.parse(i.paidOn)) < 365 * 86400000; }), function (i) { return i.paid; })) + '</div></div></div>' +
+      '<div class="legend" style="margin:0 0 6px">' + pk.map(function (k) { return '<span><span class="sw" style="background:' + PK[k][1] + '"></span>' + PK[k][0] + ' <b>' + kmoney(sum(P.filter(function (p) { return p.kind === k; }), function (p) { return p.amount; })) + '</b></span>'; }).join('') + '</div>' +
       bars(cols, pk, pk.map(function (k) { return PK[k][1]; }), 'Projected revenue by month') +
-      '<p class="sub" style="margin-top:8px">Open invoices land on their due date (or the invoice date plus the ' + n0(N.avgDaysToPay) + '-day average to pay); late ones this month. TaxDome payment plans repeat at their own rhythm through 12 months from their first invoice; ' + n0(N.estimatedPlans) + ' plans with only one invoice so far are estimated every 3 months. Signed deals from the last 12 months with nothing billed land on their close date or next month' + (N.signedNoAmount ? '; ' + n0(N.signedNoAmount) + ' have no amount yet' : '') + (N.skippedOld ? '; ' + n0(N.skippedOld) + ' signed over a year ago are left out' : '') + (N.skippedNotFee ? '; ' + n0(N.skippedNotFee) + ' in Elk Ridge STR, Charitable Land Donation or Real Estate are left out because their Amount isn’t our fee' : '') + '.</p>' +
-      '<details style="margin-top:6px"><summary class="lk" style="cursor:pointer">See what’s coming in the next 90 days</summary>' + projTable(P) + '</details></div>';
+      '<p class="sub" style="margin-top:8px">' + ((lane === 'Tax Compliance' || lane === 'All') && N.contracted != null ? 'Tax Compliance is projected from contracts: each client\'s annual fee minus what has been billed since October 1, on their payment plan or on last year\'s billing pattern by month, through September 30. ' + (N.notRenewed ? n0(N.notRenewed) + ' clients with nothing for this billing year yet (' + kmoney(N.notRenewedFees) + ') are counted as renewals. ' : '') : '') +
+      'Open invoices land on their due date, late ones this month. ' + (N.skippedOld || N.skippedNotFee ? 'Signed deals over a year old, and Elk Ridge, Charitable Land Donation and Real Estate amounts, are left out. ' : '') + '</p>' +
+      '<details style="margin-top:6px"><summary class="lk" style="cursor:pointer">See what’s coming in the next 90 days</summary>' + projTable(P.filter(function (p) { return p.kind !== 'renewal'; })) + '</details></div>';
 
     // Collected by month + aging
     var back = monthsBack();

@@ -13,7 +13,7 @@
 
 const express = require('express');
 const { atLeast, HttpError, requireCsrf } = require('../auth');
-const { buildClients, DEFAULTS: CLIENT_DEFAULTS } = require('./clients');
+const { buildClients, projectContracted, DEFAULTS: CLIENT_DEFAULTS } = require('./clients');
 
 const DAY = 86400000;
 /** Lanes are the firm's QBO classes. HubSpot pipelines map to a lane by name unless an owner sets it. */
@@ -480,8 +480,17 @@ function makeLeadershipRouter({ hubspot, taxdome, store, clock }) {
       store ? store.getDoc('leadership/lanes').catch(() => null) : null, store ? store.getDoc('leadership/clients').catch(() => null) : null]);
     const now = clock ? clock() : undefined;
     const b = build(Object.assign(data, { td, laneMap: (lanes && lanes.map) || null, now, recordUrl: hsOn ? hs.recordUrl : undefined }));
-    return Object.assign({ configured: true, portalId: hsOn ? hs.portalId : '', hubspot: hsOn, taxdome: tdOn }, b,
-      { clients: buildClients(tdOn ? td : null, { now, settings: cset, deals: b.deals, invoices: b.invoices }) });
+    const clients = buildClients(tdOn ? td : null, { now, settings: cset, deals: b.deals, invoices: b.invoices });
+    // Tax Compliance: project from contracts (each client's annual fee still to bill), not from invoices alone.
+    if (clients.connected && clients.taxdome) {
+      const pc = projectContracted(clients, b.invoices, { now });
+      const covered = new Set();
+      for (const r of clients.relationships) if ((r.sources || []).includes('TaxDome')) (r.deals || []).forEach(d => covered.add(d.name));
+      b.projection = b.projection.filter(p => !(p.lane === 'Tax Compliance' && (p.kind === 'plan' || (p.kind === 'unbilled' && covered.has(p.deal)))))
+        .concat(pc.items).sort((x, y) => x.when.localeCompare(y.when));
+      b.projectionNotes = Object.assign({}, b.projectionNotes, pc.notes);
+    }
+    return Object.assign({ configured: true, portalId: hsOn ? hs.portalId : '', hubspot: hsOn, taxdome: tdOn }, b, { clients });
   }));
 
   // Owners choose which lane each HubSpot pipeline belongs to.

@@ -31,6 +31,13 @@ const planningType = pipeline => { const m = /^Quarterly Planning\s*-\s*(.+)$/i.
 const isOnboarding = pipeline => /^onboarding$/i.test(String(pipeline || '').trim());
 const doneStage = stage => /finali[sz]ed|complete/i.test(String(stage || ''));
 
+/** Stratvian's billing year runs Oct 1 – Sep 30; its "year" is the calendar year it starts in. */
+function cycleOf(nowMs) {
+  const d = new Date(nowMs);
+  const year = d.getUTCMonth() >= 9 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+  return { year, start: Date.UTC(year, 9, 1), end: Date.UTC(year + 1, 9, 1) };
+}
+
 /** Group client ids that share a contact (union-find). */
 function groupClients(clientIds, links) {
   const parent = {};
@@ -55,6 +62,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   if (!tdIn && !deals.length) return { connected: false };
   const nowMs = now ? Date.parse(now) : Date.now();
   const S = Object.assign({}, DEFAULTS, settings || {});
+  const cyc = cycleOf(nowMs);
   const goal = Number(S.goal) > 0 ? Number(S.goal) : DEFAULTS.goal;
   const stageInfo = {}; for (const s of td.stages || []) stageInfo[String(s.id)] = s;
   const memberName = {}; for (const m of td.members || []) memberName[m.type + ':' + m.id] = m.name || m.email || '';
@@ -137,6 +145,21 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
 
     // Entities named on the client's return jobs ("2026 - Petrichor Constructors, LLC") also identify it.
     const jobNames = [...new Set(retJobs.map(x => String(x.j.name || '').replace(/^\d{4}\s*-\s*/, '').trim()).filter(n => n && n.length >= 4))];
+    // This billing year (Oct 1 – Sep 30): billed so far, payment-plan rhythm, and whether they're engaged for it.
+    const tdBilledCycle = B.filter(b => (ts(b.posted_at) || ts(b.created_at) || 0) >= cyc.start).reduce((s, b) => s + num(b.amount), 0);
+    let every = null;
+    {
+      const recs = {}; B.forEach(b => { if (b.recurring_invoice_id) (recs[b.recurring_invoice_id] = recs[b.recurring_invoice_id] || []).push(b); });
+      const live = Object.values(recs).map(l => l.sort((a, b) => (ts(a.posted_at) || 0) - (ts(b.posted_at) || 0))).filter(l => (ts(l[l.length - 1].posted_at) || 0) > nowMs - 150 * DAY);
+      if (live.length) {
+        const l = live[0], g2 = [];
+        for (let k = 1; k < l.length; k++) g2.push(Math.max(1, Math.round(((ts(l[k].posted_at) || 0) - (ts(l[k - 1].posted_at) || 0)) / (30.44 * DAY))));
+        g2.sort((a, b) => a - b);
+        every = g2.length ? g2[Math.floor(g2.length / 2)] : (num(l[0].amount) * 4 < 3000 ? 1 : 3);
+      }
+    }
+    const engaged = signed.some(p => (ts(p.created_at) || 0) >= cyc.start - 120 * DAY) || tdBilledCycle > 0 || retJobs.some(x => x.year === cyc.year) || !!every;
+    const cycle = { tdBilled: Math.round(tdBilledCycle), hsBilled: 0, every, engaged };
     const primary = cs.slice().sort((a, b) => (a.account_type === 'individual' ? -1 : 1) - (b.account_type === 'individual' ? -1 : 1))[0];
     const ams = R.filter(a => isRole(a, /^account manager$/i));
     const onPrimary = ams.filter(a => String(a.client_id) === String(primary.id)).map(who).filter(Boolean);
@@ -149,7 +172,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       start: iso(start), startMonth: ym(start), prospect, onboarding: onboardingOpen.map(x => x.stage).filter(Boolean),
       year, returns, returnCount: latest.length, planning: planTypes, planningCount: planTypes.length ? 1 : 0,
       fee: Math.round(fee), size: sizeOf(fee), manager, team, referral,
-      planSold, planSetup, planMeetings, planField: planField || '', clientIds: g.slice(),
+      planSold, planSetup, planMeetings, planField: planField || '', clientIds: g.slice(), cycle,
       strategyOnly: tags.has('Strategy Only'), lanes: ['Tax Compliance'], sources: ['TaxDome'], deals: [], tdFee: Math.round(fee), _plan: Math.round(planAnnual), _td12: Math.round(td12), laneStart: start ? { 'Tax Compliance': iso(start) } : {},
       _keys: [...new Set([...cs.flatMap(c => nameKeys(c.company_name || c.account_name)), ...jobNames.flatMap(nameKeys)])],
       _jobNames: jobNames,
@@ -190,6 +213,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       if (!r.tdFee && d.amount) { r.tdFee = d.amount; r.fee = Math.max(r.fee, d.amount); r.size = sizeOf(r.fee); }
       // A signed HubSpot letter is when they became a client, if it came first.
       const signedOn = ts(d.signedAt);
+      if (r.cycle && signedOn && signedOn >= cyc.start - 120 * DAY) r.cycle.engaged = true;
       if (signedOn && (!ts(r.start) || signedOn < ts(r.start))) { r.start = iso(signedOn); r.startMonth = ym(signedOn); r.prospect = false; r.laneStart['Tax Compliance'] = iso(signedOn); }
       continue;
     }
@@ -213,6 +237,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     const r = findRel({ company: i.company, name: i.deal || '' });
     if (!r || r.tdFee === undefined || !r.sources.includes('TaxDome')) continue;
     r._hs12 = (r._hs12 || 0) + (i.billed || 0);
+    if (r.cycle && Date.parse(i.issued) >= cyc.start) r.cycle.hsBilled += i.billed || 0;
   }
   rels.forEach(r => {
     if (r.sources.includes('TaxDome') && r._hs12) {
@@ -273,4 +298,59 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   };
 }
 
-module.exports = { buildClients, groupClients, returnType, planningType, sizeOf, SIZES, DEFAULTS };
+/**
+ * Projected revenue from contracts, for Tax Compliance clients (TaxDome relationships):
+ *   contracted  this billing year's annual fee not yet billed, on the client's payment-plan rhythm, or else
+ *               on the firm's own billing pattern by month from last year, through Sep 30.
+ *   renewal     clients with no sign of this billing year yet (no letter, invoice or return job for it),
+ *               and every client's fee for next billing year's months inside the 12-month window: estimates.
+ */
+function projectContracted(C, invoices, { now } = {}) {
+  const nowMs = now ? Date.parse(now) : Date.now();
+  const cyc = cycleOf(nowMs);
+  const monthStart = t => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+  const addM = (t, n) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1); };
+  const thisMonth = monthStart(nowMs), horizon = addM(thisMonth, 12);
+  // The firm's billing pattern: share of last billing year's Tax Compliance billing in each month (Oct = 0 … Sep = 11).
+  const w = new Array(12).fill(0);
+  for (const i of invoices || []) {
+    if (i.lane !== 'Tax Compliance' || !i.issued) continue;
+    const t = Date.parse(i.issued);
+    if (t < cyc.start - 365 * DAY || t >= cyc.start) continue;
+    w[(new Date(t).getUTCMonth() + 3) % 12] += i.billed || 0;
+  }
+  const wsum = w.reduce((a, b) => a + b, 0);
+  const weight = k => (wsum ? w[k] / wsum : 1 / 12);
+  const slotOf = t => (new Date(t).getUTCMonth() + 3) % 12;
+  const months = []; for (let t = thisMonth; t < horizon; t = addM(t, 1)) months.push(t);
+  const inCycle = months.filter(t => t < cyc.end), nextCycle = months.filter(t => t >= cyc.end);
+  const items = [];
+  const push = (kind, t, amount, r, label, estimated) => { if (amount > 0.5) items.push({ kind, when: iso(Math.max(t, Date.UTC(new Date(nowMs).getUTCFullYear(), new Date(nowMs).getUTCMonth(), new Date(nowMs).getUTCDate()))), amount: Math.round(amount), source: 'TaxDome', sources: r.sources, lane: 'Tax Compliance', pipeline: 'TaxDome engagement letters', owner: r.manager || '', client: r.name, label, estimated: !!estimated }); };
+  const spread = (total, slots) => {
+    const ws = slots.map(t => weight(slotOf(t))), sw = ws.reduce((a, b) => a + b, 0);
+    return slots.map((t, k) => [t, sw ? total * ws[k] / sw : total / slots.length]);
+  };
+  let contracted = 0, renewals = 0, notRenewed = 0;
+  for (const r of C.relationships || []) {
+    if (r.prospect || !r.cycle || !r.sources.includes('TaxDome') || !r.fee) continue;
+    const billed = (r.cycle.tdBilled || 0) + (r.cycle.hsBilled || 0);
+    const left = Math.max(0, r.fee - billed);
+    if (r.cycle.engaged) {
+      if (left > 0.5 && inCycle.length) {
+        if (r.cycle.every) {
+          const slots = inCycle.filter((t, k) => k % r.cycle.every === 0);
+          slots.forEach(t => push('contracted', t, left / slots.length, r, 'Payment plan, every ' + (r.cycle.every === 1 ? 'month' : r.cycle.every + ' months')));
+        } else spread(left, inCycle).forEach(([t, a]) => push('contracted', t, a, r, 'Rest of this year\'s fee'));
+        contracted += left;
+      }
+    } else if (inCycle.length) {
+      spread(r.fee, inCycle).forEach(([t, a]) => push('renewal', t, a, r, 'Not renewed for this year yet', true));
+      renewals += r.fee; notRenewed++;
+    }
+    // Next billing year's months inside the window: an estimate at this year's fee and the firm's pattern.
+    if (nextCycle.length) nextCycle.forEach(t => push('renewal', t, r.fee * weight(slotOf(t)), r, 'Next year (estimate)', true));
+  }
+  return { items, notes: { contracted: Math.round(contracted), notRenewed, notRenewedFees: Math.round(renewals), pattern: w.map(x => Math.round(x)) } };
+}
+
+module.exports = { buildClients, projectContracted, cycleOf, groupClients, returnType, planningType, sizeOf, SIZES, DEFAULTS };
