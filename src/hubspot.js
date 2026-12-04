@@ -69,13 +69,19 @@ function makeHubSpot(opts = {}) {
     }
     return out;
   }
+  /** Active owners, plus people who have left HubSpot (so their old deals still show a name). */
   async function owners(ttl = 600) {
-    const out = []; let after;
-    do {
-      const page = await get('/crm/v3/owners/', { limit: 100, after }, ttl);
-      for (const r of (page && page.results) || []) out.push(r);
-      after = page && page.paging && page.paging.next && page.paging.next.after;
-    } while (after);
+    const out = [];
+    for (const archived of ['false', 'true']) {
+      let after;
+      try {
+        do {
+          const page = await get('/crm/v3/owners/', { limit: 100, after, archived }, ttl);
+          for (const r of (page && page.results) || []) out.push(r);
+          after = page && page.paging && page.paging.next && page.paging.next.after;
+        } while (after);
+      } catch (e) { if (archived === 'false') throw e; }
+    }
     return out;
   }
   const pipelines = (type = 'deals', ttl = 600) => get('/crm/v3/pipelines/' + type, {}, ttl).then(d => (d && d.results) || []);

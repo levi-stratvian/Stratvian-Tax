@@ -88,7 +88,7 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
   const url = recordUrl || ((t, id) => '#' + t + '/' + id);
   const kinds = stageKinds(pipelines);
   const ownerName = {};
-  for (const o of owners) ownerName[String(o.id)] = [o.firstName, o.lastName].filter(Boolean).join(' ') || o.email || ('Owner ' + o.id);
+  for (const o of owners) { const nm = [o.firstName, o.lastName].filter(Boolean).join(' ') || o.email || ('Owner ' + o.id); ownerName[String(o.id)] = o.archived ? nm + ' (former)' : nm; }
   const companyName = {};
   for (const c of companies) companyName[String(c.id)] = (c.properties || {}).name || ('Company ' + c.id);
   const qById = {}; for (const q of quotes) qById[String(q.id)] = quoteView(q);
