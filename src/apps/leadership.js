@@ -352,9 +352,15 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     }
   }
   // 3. Signed engagements with nothing (or not everything) billed yet: the unbilled amount, expected next month.
-  let unknownAmount = 0;
+  //    Only deals signed in the last 12 months, and not pipelines whose Amount isn't Stratvian's fee
+  //    (Elk Ridge STR = the client's investment, Charitable Land Donation and Real Estate = deal value).
+  let unknownAmount = 0, skippedOld = 0, skippedNotFee = 0;
+  const NOT_FEE = /elk ridge|charitable|real estate|property management/i;
   for (const r of active) {
     if (!r.signed || r.paid) continue;
+    if ((r.sources || []).includes('HubSpot') && NOT_FEE.test(r.pipeline || '')) { skippedNotFee++; continue; }
+    const signedOn = r._signedAt || (r.closed ? Date.parse(r.closed) : null) || r._created;
+    if (signedOn && signedOn < today - 365 * DAY) { skippedOld++; continue; }
     if (r._inv.some(i => i._rec)) continue; // on a payment plan: its installments are counted above
     const left = (r.amount || 0) - r.billed;
     if (r.billed === 0 && !r.amount) { unknownAmount++; continue; }
@@ -373,7 +379,7 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     byPipeline: group(r => r.pipeline), byOwner: group(r => r.owner), byMonth, aging,
     lanes: LANES.filter(l => rows.some(r => r.lane === l) || invOut.some(i => i.lane === l)),
     pipelines: [...new Set(rows.map(r => r.pipeline))].map(pl => ({ pipeline: pl, lane: laneFor(pl, laneMap), defaultLane: defaultLane(pl), set: !!(laneMap && laneMap[pl]) })),
-    invoices: invOut, projection: proj, projectionNotes: { estimatedPlans: estimated, signedNoAmount: unknownAmount, avgDaysToPay: payDays },
+    invoices: invOut, projection: proj, projectionNotes: { estimatedPlans: estimated, signedNoAmount: unknownAmount, avgDaysToPay: payDays, skippedOld, skippedNotFee },
     deals: rows.map(strip).sort((a, b) => (b.created || '').localeCompare(a.created || '')),
     openInvoices: invoiceList,
   };

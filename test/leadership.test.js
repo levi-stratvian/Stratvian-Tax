@@ -272,3 +272,16 @@ test('lanes route: only owners save the lane map', async () => {
   const r = await get(base, '/api/leadership/engagements');
   assert.strictEqual(r.body.deals.find(d => d.id === '6').lane, 'Real Estate');
 });
+
+test('projection: old signed deals and pipelines whose Amount isn\'t our fee are left out of signed-not-billed', () => {
+  const data = JSON.parse(JSON.stringify(DATA));
+  data.pipelines.push({ id: 'er', label: 'Elk Ridge STR', stages: [{ id: 'e1', label: 'Funds Wired', displayOrder: 0, metadata: { isClosed: 'true', probability: '1' } }] });
+  data.deals.push({ id: '20', properties: { dealname: 'Investor - Elk Ridge STR', pipeline: 'er', dealstage: 'e1', amount: '400000', createdate: '2026-10-01T00:00:00Z' }, associations: {} });
+  data.deals.push({ id: '21', properties: { dealname: 'Old credit study (2019-2021)', pipeline: 'tax', dealstage: 's4', amount: '136000', createdate: '2022-04-27T00:00:00Z', closedate: '2022-06-09T00:00:00Z' }, associations: {} });
+  const b = build(Object.assign({ now: NOW }, data));
+  const un = b.projection.filter(p => p.kind === 'unbilled');
+  assert.ok(!un.some(p => p.amount === 400000));
+  assert.ok(!un.some(p => p.amount === 136000));
+  assert.strictEqual(b.projectionNotes.skippedNotFee, 1);
+  assert.strictEqual(b.projectionNotes.skippedOld, 1);
+});
