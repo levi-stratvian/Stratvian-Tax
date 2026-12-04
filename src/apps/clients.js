@@ -108,7 +108,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     [...tags].filter(t => /^(tax planning|tax plan)$/i.test(t)).forEach(t => planSold.push('TaxDome tag "' + t + '"'));
     P.filter(p => ['signed', 'deposit_required'].includes(String(p.state)) && /planning|quarterly/i.test(p.name || '') && (ts(p.created_at) || 0) > recent).forEach(p => planSold.push('Signed letter "' + p.name + '"'));
     B.filter(b => /planning|quarterly/i.test(b.description || '') && (ts(b.posted_at) || ts(b.created_at) || 0) > recent).slice(0, 1).forEach(b => planSold.push('Invoice "' + String(b.description).slice(0, 60) + '"'));
-    const planSetup = planJobs.length > 0 || planTag;
+    const planSetup = planJobs.length > 0 || planTag || !!planField;
     const planMeetings = [...tags].filter(t => /^planning: q/i.test(t));
 
     // Annual fee from the latest signed letter's invoices (a payment plan is annualized).
