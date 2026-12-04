@@ -90,12 +90,6 @@
   <aside>
     <div id="brand"></div>
     <div id="appsMenu"></div>
-    <div class="nav-label">Show</div>
-    <label class="fld"><span>Pipeline in this lane</span><select id="fPipe"><option value="">All pipelines</option></select></label>
-    <label class="fld"><span>Owner</span><select id="fOwner"><option value="">Everyone</option></select></label>
-    <label class="fld"><span>Source</span><select id="fSrc"><option value="">HubSpot and TaxDome</option><option value="HubSpot">HubSpot deals</option><option value="TaxDome">TaxDome proposals</option><option value="both">In both</option></select></label>
-    <button class="side-btn" id="refresh" type="button">Refresh</button>
-    <div class="side-note">Read-only from HubSpot and TaxDome. <b>Sent</b>: a HubSpot quote or TaxDome proposal went out, or the deal reached a sent stage. <b>Signed</b>: the quote or proposal was signed, or the deal reached an EL signed / won stage. <b>Paid</b>: every invoice on it is paid. A TaxDome proposal for the same client as a HubSpot deal is folded into that deal. Data is up to 5 minutes old.</div>
   </aside>
   <main id="main"><div class="empty">Loading from HubSpot and TaxDome…</div></main>
 </div>
@@ -136,6 +130,7 @@
     var ps = [], os = [];
     rows.forEach(function (r) { if (ps.indexOf(r.pipeline) < 0) ps.push(r.pipeline); if (os.indexOf(r.owner) < 0) os.push(r.owner); });
     if (ps.indexOf(pipe) < 0) pipe = ''; if (os.indexOf(owner) < 0) owner = '';
+    if (!$('fPipe')) return;
     $('fPipe').innerHTML = '<option value="">All pipelines</option>' + ps.sort().map(function (p) { return '<option' + (p === pipe ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     $('fOwner').innerHTML = '<option value="">Everyone</option>' + os.sort().map(function (p) { return '<option' + (p === owner ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
   }
@@ -441,10 +436,6 @@
     render();
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'cq') { cq = e.target.value; var p2 = e.target.selectionStart; render(); var c = $('cq'); c.focus(); c.setSelectionRange(p2, p2); return; } if (e.target.id === 'q') { q = e.target.value; var pos = e.target.selectionStart; render(); var i = $('q'); i.focus(); i.setSelectionRange(pos, pos); } });
-  $('fPipe').addEventListener('change', function () { pipe = this.value; render(); });
-  $('fOwner').addEventListener('change', function () { owner = this.value; render(); });
-  $('fSrc').addEventListener('change', function () { src = this.value; render(); });
-  $('refresh').addEventListener('click', function () { load(true); });
   load(false);
 })();
 </script>
