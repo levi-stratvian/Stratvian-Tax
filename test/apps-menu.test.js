@@ -24,10 +24,11 @@ test('apps menu: App Access hides the other app', () => {
   assert.deepStrictEqual(keys({ role: 'Preparer', apps: ['planner'] }), ['planner', 'stratus', 'vault', 'dash']);
   assert.deepStrictEqual(keys({ role: 'Viewer', apps: ['workpapers'] }), ['workpapers', 'perf', 'stratus', 'vault', 'dash']);
 });
-test('apps menu: Leadership is coming soon and the current app is marked', () => {
-  const h = load({ role: 'Owner', apps: ['planner', 'workpapers'] }).html('workpapers');
-  assert.match(h, /data-sa-go="leadership" aria-disabled="true"/);
-  assert.match(h, /<span class="sa-soon">Soon<\/span>/);
+test('apps menu: Leadership opens for owners and the current app is marked', () => {
+  const m = load({ role: 'Owner', apps: ['planner', 'workpapers'] });
+  const h = m.html('workpapers');
+  assert.strictEqual(m.apps.find(a => a.key === 'leadership').url, '/leadership');
+  assert.doesNotMatch(h, /data-sa-go="leadership" aria-disabled/);
   assert.match(h, /data-sa-go="workpapers" aria-current="page"/);
   assert.match(h, /<span>Apps<\/span><b>Workpapers<\/b>/);
   assert.doesNotMatch(h, /data-sa-go="vault" aria-disabled/);

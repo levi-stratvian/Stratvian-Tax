@@ -20,6 +20,8 @@ const { createWorkpapers } = require('./workpapers');
 const { rootsFromEnv } = require('./workpapers/drive');
 const { makeTaxDome } = require('./taxdome');
 const { makeTaxDomeRouter } = require('./routes/taxdome');
+const { makeHubSpot } = require('./hubspot');
+const { makeLeadershipRouter } = require('./apps/leadership');
 const { makeDashboardRouter } = require('./apps/dashboard');
 const { makeStratusRouter } = require('./apps/stratus');
 
@@ -108,9 +110,22 @@ function createApp(opts = {}) {
     res.type('html').send(dashTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
   });
 
+  // Stratvian Leadership: owners only. Engagements sent, signed and paid, from HubSpot.
+  const leadTemplate = fs.readFileSync(path.join(PUBLIC, 'leadership.html'), 'utf8');
+  app.get(['/leadership', '/leadership/'], requireUser({ html: true }), (req, res) => {
+    if (!atLeast(req.user, 'Owner')) return sendNoAccessPage(res, { status: 403, message: 'Stratvian Leadership is for owners.' });
+    const json = v => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    const boot = '<script>\n  window.CURRENT_USER = ' + json(req.user) + ';\n  window.CSRF_TOKEN = ' + json(csrfFor(req.user.email)) + ';\n</script>';
+    res.set('Cache-Control', 'no-store');
+    res.type('html').send(leadTemplate.replace('<!--BOOT-->', boot).replace(/__V__/g, encodeURIComponent(config.buildId)));
+  });
+
   // Workpapers: its page at /workpapers and its own API under /workpapers/api.
   // TaxDome: one server-side connection (TAXDOME_SUBDOMAIN + the TAXDOME_API_KEY secret) for every app.
   const taxdome = opts.taxdome || makeTaxDome();
+  // HubSpot: one read-only server-side connection (the HUBSPOT_TOKEN secret).
+  const hubspot = opts.hubspot || makeHubSpot();
+  app.locals.hubspot = hubspot;
   app.locals.taxdome = taxdome;
   const workpapers = createWorkpapers(Object.assign({ taxdome }, opts.workpapers || {}));
   app.locals.workpapers = workpapers;
@@ -145,6 +160,7 @@ function createApp(opts = {}) {
       ],
       services: [
         { name: 'TaxDome', ok: !!taxdome.configured, detail: taxdome.configured ? taxdome.subdomain + '.taxdome.com' : 'TAXDOME_SUBDOMAIN and the TAXDOME_API_KEY secret are not set' },
+        { name: 'HubSpot', ok: !!hubspot.configured, detail: hubspot.configured ? 'Read-only · portal ' + hubspot.portalId : 'The HUBSPOT_TOKEN secret is not set' },
         { name: 'Claude', ok: !!config.anthropicKey, detail: config.anthropicKey ? 'Model ' + config.anthropicModel : 'ANTHROPIC_API_KEY is not set' },
         { name: 'Firestore', ok: true, detail: 'Database ' + config.firestoreDatabase },
         { name: 'Google Drive', ok: !!(roots.general || roots.stratvian || roots.employee), detail: process.env.WP_DRIVE_SUBJECT ? 'Files saved as ' + process.env.WP_DRIVE_SUBJECT : 'Saved by the service account' },
@@ -158,6 +174,7 @@ function createApp(opts = {}) {
   // Tax Compliance Dashboard's numbers: everyone with a role, filtered to their return groups.
   app.use(makeDashboardRouter({ wpStore: workpapers.store, taxdome, clock: opts.clock }));
   app.use(makeStratusRouter());
+  app.use(makeLeadershipRouter({ hubspot, clock: opts.clock }));
 
   // Which apps each person may open. Admins can see it; only owners change it. Owners always keep both.
   app.get('/api/app-access', async (req, res, next) => {

@@ -29,6 +29,7 @@
   td{padding:8px;border-bottom:1px solid var(--line-2);vertical-align:middle}
   input[type=text],input[type=email],input[type=number],select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
   input:disabled,select:disabled{background:#f3f5f3;color:var(--muted)}
+  a.btn{text-decoration:none;display:inline-block}
   .btn{font:600 13px Inter;padding:7px 13px;border-radius:9px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
   .btn:hover{border-color:var(--forest)}.btn.primary{background:var(--forest);border-color:var(--forest);color:#fff}
   .btn:disabled{opacity:.5;cursor:default}
@@ -65,7 +66,7 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var SECTIONS = [
     ['users', 'Users & app access'], ['scoring', 'Staff scoring'], ['workpapers', 'Workpapers settings'],
-    ['groups', 'Return groups & Drive'], ['taxdome', 'TaxDome'], ['export', 'Data export'], ['setup', 'Setup & services']
+    ['groups', 'Return groups & Drive'], ['taxdome', 'TaxDome'], ['hubspot', 'HubSpot'], ['export', 'Data export'], ['setup', 'Setup & services']
   ];
   var S = { tab: (location.hash || '#users').slice(1), cache: {} };
   if (!SECTIONS.some(function (x) { return x[0] === S.tab; })) S.tab = 'users';
@@ -93,7 +94,7 @@
   }
   function draw() {
     drawNav();
-    var f = { users: vUsers, scoring: vScoring, workpapers: vWorkpapers, groups: vGroups, taxdome: vTaxDome, export: vExport, setup: vSetup }[S.tab];
+    var f = { users: vUsers, scoring: vScoring, workpapers: vWorkpapers, groups: vGroups, taxdome: vTaxDome, hubspot: vHubSpot, export: vExport, setup: vSetup }[S.tab];
     document.getElementById('main').innerHTML = f();
   }
 
@@ -210,6 +211,28 @@
     return h;
   }
 
+  /* ----- HubSpot ----- */
+  function vHubSpot() {
+    var c = load('hs', '/api/admin/hubspot');
+    var h = '<h1>HubSpot</h1><p class="lede">One read-only connection to HubSpot. Stratvian Leadership uses it to show which engagements are sent, signed and paid. The key stays on the server.</p>' + ownerNote;
+    if (!c.v) return h + wait(c);
+    var d = c.v;
+    if (!d.configured) {
+      return h + '<div class="card"><h2>Connect HubSpot</h2><p class="sub">Not connected yet. In HubSpot, <b>Development &gt; Keys &gt; Service Keys</b> holds a read-only key. Save it in Google Cloud Secret Manager, give the site\'s service account <b>Secret Manager Secret Accessor</b> on it, and add it on Cloud Run as the secret environment variable <span class="mono">HUBSPOT_TOKEN</span> (version <b>latest</b>).</p></div>';
+    }
+    h += '<div class="card"><h2>Connection</h2>' + (d.ok
+      ? '<div class="row"><span class="pill green">Connected</span><span>HubSpot portal ' + esc(d.portalId) + ' · read-only</span></div>'
+      : '<div class="row"><span class="pill red">Not everything works</span></div>') +
+      '<table style="margin-top:10px"><tbody>' + (d.reads || []).map(function (r) {
+        return '<tr><td>' + esc(r.name) + '</td><td>' + (r.ok ? '<span class="pill green">Can read</span>' : '<span class="pill red">' + esc(r.error || 'No') + '</span>') + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<div class="row" style="margin-top:10px"><button class="btn" data-act="hs-test">Test again</button>' + (OWNER ? ' <a class="btn" href="/leadership">Open Stratvian Leadership</a>' : '') + '</div></div>';
+    h += '<div class="card"><h2>What uses HubSpot</h2><ul style="margin:0 0 0 18px;padding:0;line-height:1.7">' +
+      '<li><b>Stratvian Leadership</b> (owners): every deal\'s engagement letter sent, signed and paid, with open invoices and aging, by lane, owner and month.</li></ul>' +
+      '<p class="sub" style="margin-top:8px">The key can only read. Nothing in Stratvian Tax changes HubSpot. To replace the key, add a new version to the <span class="mono">hubspot-stratvian-tax</span> secret and redeploy.</p></div>';
+    return h;
+  }
+
   /* ----- TaxDome ----- */
   function vTaxDome() {
     var c = load('td', '/api/admin/taxdome');
@@ -297,6 +320,7 @@
     }
     if (a === 'yoy-save') yoySave();
     if (a === 'td-test') reload('td');
+    if (a === 'hs-test') reload('hs');
     if (a === 'td-save') {
       var map = {};
       document.querySelectorAll('[data-tdmap]').forEach(function (el) { var k = el.getAttribute('data-tdmap').split(':'); if (el.value) { (map[k[0]] = map[k[0]] || {})[k[1]] = el.value; } });

@@ -5,7 +5,7 @@
      Tax Plans and Workpapers follow the person's App Access (user.apps).
      Admin (/admin: firm users, app access, staff scoring roster, firm settings, setup) shows to
        Owners and Admins. It is its own page, shared by every app.
-     Stratvian Leadership shows to Owners (the Leadership group) and is "Soon" until it is built.
+     Stratvian Leadership shows to Owners (the Leadership group).
      Document Vault opens the client files in Google Drive (09_TAX VAULT) in a new tab, through
        /vault, which picks the right Drive folder for the person. Tax Compliance Dashboard is
        /dashboard. Both show to everyone with a role.
@@ -29,7 +29,7 @@
     { key: 'workpapers', name: 'Workpapers', sub: 'Prep, review, sign-off', url: '/workpapers', color: '#2c6e8f' },
     { key: 'perf', name: 'Performance', sub: 'Stars, streaks, quests and awards', url: '/performance', needs: 'workpapers', color: '#d08a1e' },
     { key: 'stratus', name: 'StratUs', sub: 'Benefits, onboarding and how things work', url: '/stratus', all: true, color: '#c99a2e' },
-    { key: 'leadership', name: 'Stratvian Leadership', sub: 'Firm KPIs and lane results', soon: true, leaders: true, color: '#b7791f' },
+    { key: 'leadership', name: 'Stratvian Leadership', sub: 'Engagements signed and paid', url: '/leadership', leaders: true, color: '#b7791f' },
     { key: 'vault', name: 'Document Vault', sub: 'Client files in Google Drive', url: '/vault', newTab: true, all: true, color: '#7a5c3e' },
     { key: 'dash', name: 'Tax Compliance Dashboard', sub: 'Where every return stands', url: '/dashboard', all: true, color: '#c1492f' },
     { key: 'admin', name: 'Admin', sub: 'Firm users, settings and setup', url: '/admin', admins: true, color: '#6a4c93' },
