@@ -174,7 +174,7 @@ function createApp(opts = {}) {
   // Tax Compliance Dashboard's numbers: everyone with a role, filtered to their return groups.
   app.use(makeDashboardRouter({ wpStore: workpapers.store, taxdome, clock: opts.clock }));
   app.use(makeStratusRouter());
-  app.use(makeLeadershipRouter({ hubspot, taxdome, clock: opts.clock }));
+  app.use(makeLeadershipRouter({ hubspot, taxdome, store: workpapers.store, clock: opts.clock }));
 
   // Which apps each person may open. Admins can see it; only owners change it. Owners always keep both.
   app.get('/api/app-access', async (req, res, next) => {

@@ -12,9 +12,22 @@
    Invoices that aren't on any deal still count in billing and aging (matched by company). */
 
 const express = require('express');
-const { atLeast, HttpError } = require('../auth');
+const { atLeast, HttpError, requireCsrf } = require('../auth');
 
 const DAY = 86400000;
+/** Lanes are the firm's QBO classes. HubSpot pipelines map to a lane by name unless an owner sets it. */
+const LANES = ['Tax Compliance', 'Tax Strategy', 'Real Estate', 'Property Management', 'Coaching', 'Other'];
+const TD_LANE = 'Tax Compliance';
+function defaultLane(pipeline) {
+  const p = String(pipeline || '');
+  if (/taxdome|tax compliance|bookkeeping|tax return|1040/i.test(p)) return 'Tax Compliance';
+  if (/property management/i.test(p)) return 'Property Management';
+  if (/real estate/i.test(p)) return 'Real Estate';
+  if (/coach/i.test(p)) return 'Coaching';
+  if (/strategy|specialty|cost seg|r&d|research|deferral|charitable|land|str\b|elk ridge|champ|dual entity|credit/i.test(p)) return 'Tax Strategy';
+  return 'Other';
+}
+const laneFor = (pipeline, map) => (map && LANES.includes(map[pipeline]) ? map[pipeline] : defaultLane(pipeline));
 const OBJ = { deal: '0-3', company: '0-2', quote: '0-14', invoice: '0-53' };
 const DEAL_PROPS = ['dealname', 'pipeline', 'dealstage', 'amount', 'hubspot_owner_id', 'createdate', 'closedate',
   'engagement_letter_sent_date', 'engagement_letter_signed_date', 'hs_is_closed_won', 'hs_is_closed'];
@@ -96,7 +109,7 @@ function tdBillView(b, nowMs, overdueIds) {
     daysOut: open ? days(issued, nowMs) : null, daysOverdue: overdue ? Math.max(1, days(issued, nowMs) || 1) : 0,
     daysToPay: status === 'paid' ? days(issued, paidOn) : null,
     voided: false, draft: status === 'draft' || status === 'scheduled', isPaid: status === 'paid', open, _issued: issued, _paidOn: paidOn,
-    clientId: String(b.client_id || ''), _created: ts(b.created_at), url: '',
+    clientId: String(b.client_id || ''), _created: ts(b.created_at), url: '', _rec: b.recurring_invoice_id ? String(b.recurring_invoice_id) : null, _status: status,
   };
 }
 const NOISE = /\b(llc|l l c|inc|incorporated|corp|corporation|co|company|pllc|pc|ltd|lp|llp|the|and|trust|estate|of|dba)\b/g;
@@ -104,7 +117,7 @@ const norm = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/
 
 /** Pure: HubSpot and TaxDome records in, the Leadership tracker out. */
 function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners = [], companies = [], now, recordUrl,
-  td = null } = {}) {
+  td = null, laneMap = null } = {}) {
   const nowMs = now ? Date.parse(now) : Date.now();
   const url = recordUrl || ((t, id) => '#' + t + '/' + id);
   const kinds = stageKinds(pipelines);
@@ -116,7 +129,8 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
   const iById = {}; for (const i of invoices) { iById[String(i.id)] = Object.assign(invoiceView(i, nowMs), { source: 'HubSpot', url: url(OBJ.invoice, i.id) }); }
   const invOnDeal = new Set();
   const invCompany = {};
-  for (const inv of invoices) { const c = ids(inv, 'companies')[0]; if (c) invCompany[String(inv.id)] = companyName[c] || ''; }
+  const invCompanyId = {};
+  for (const inv of invoices) { const c = ids(inv, 'companies')[0]; if (c) { invCompany[String(inv.id)] = companyName[c] || ''; invCompanyId[String(inv.id)] = c; } }
 
   // HubSpot deals
   const rows = deals.map(d => {
@@ -207,6 +221,8 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
 
   // Finish every row the same way, whatever it came from.
   for (const r of rows) {
+    r.lane = laneFor(r.pipeline, laneMap);
+    r._inv.forEach(i => { i._row = r; });
     const live = r._inv.filter(i => !i.voided && !i.draft);
     r.sent = !r.lost && (r._sent || r._signed);
     r.signed = !r.lost && r._signed;
@@ -286,12 +302,75 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
       deal: deal ? deal.name : '', dealUrl: deal ? deal.url : '', owner: deal ? deal.owner : '', company: (deal && deal.company) || i.company || invCompany[i.id] || '', pipeline: deal ? deal.pipeline : '', url: i.url };
   }).sort((a, b) => b.daysOverdue - a.daysOverdue || b.balance - a.balance);
 
+
+  /* ---------- every invoice with its lane (for lane views on the page) ---------- */
+  const laneByCompany = {};
+  for (const r of rows.slice().sort((a, b) => (a._created || 0) - (b._created || 0))) if (r.companyId) laneByCompany[r.companyId] = r.lane;
+  const laneOfInv = i => (i._row ? i._row.lane : i.source === 'TaxDome' ? TD_LANE : (laneByCompany[invCompanyId[i.id]] || TD_LANE));
+  const invOut = allInv.map(i => ({
+    id: i.id, number: i.number, source: i.source, lane: laneOfInv(i), status: i.status, open: i.open, isPaid: i.isPaid,
+    billed: i.billed, paid: i.paid, balance: i.balance, issued: i.issued, due: i.due, paidOn: i.paidOn, daysOut: i.daysOut, daysOverdue: i.daysOverdue, daysToPay: i.daysToPay,
+    deal: i._row ? i._row.name : '', dealUrl: i._row ? i._row.url : '', company: (i._row && i._row.company) || i.company || invCompany[i.id] || '', pipeline: i._row ? i._row.pipeline : '', url: i.url,
+  }));
+
+  /* ---------- projected revenue: money still to come in from signed work ---------- */
+  const proj = [];
+  const today = Date.UTC(new Date(nowMs).getUTCFullYear(), new Date(nowMs).getUTCMonth(), new Date(nowMs).getUTCDate());
+  const horizon = Date.UTC(new Date(nowMs).getUTCFullYear(), new Date(nowMs).getUTCMonth() + 12, 1);
+  const addMonths = (t, n) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, Math.min(d.getUTCDate(), 28)); };
+  const payDays = totals.avgDaysToPay == null ? 14 : totals.avgDaysToPay;
+  // 1. Open invoices: expected on the due date, or the invoice date plus the firm's average days to pay. Late ones are expected now.
+  for (const i of openInv) {
+    let when = i.due ? Date.parse(i.due) : (i._issued || today) + payDays * DAY;
+    const late = i.daysOverdue > 0;
+    if (when < today) when = today;
+    proj.push({ kind: late ? 'late' : 'open', when: iso(when), amount: i.balance, source: i.source, lane: laneOfInv(i), client: (i._row && i._row.company) || i.company || invCompany[i.id] || '', label: (i.number ? 'Invoice ' + i.number : 'Open invoice') + (late ? ' (late)' : '') });
+  }
+  // 2. TaxDome payment plans from signed engagement letters: the next installments, on the plan's own rhythm, through 12 months from its first invoice.
+  const series = {};
+  for (const b of tdInv) if (b._rec && !b.draft) (series[b._rec] = series[b._rec] || []).push(b);
+  let estimated = 0;
+  for (const list of Object.values(series)) {
+    list.sort((a, b) => (a._issued || 0) - (b._issued || 0));
+    const gaps = [];
+    for (let k = 1; k < list.length; k++) gaps.push(Math.max(1, Math.round(((list[k]._issued || 0) - (list[k - 1]._issued || 0)) / (30.44 * DAY))));
+    gaps.sort((a, b) => a - b);
+    const single = !gaps.length;
+    const every = single ? 3 : gaps[Math.floor(gaps.length / 2)];
+    const first = list[0]._issued, last = list[list.length - 1];
+    if (!first || !last._issued) continue;
+    const end = addMonths(first, 12);
+    let next = addMonths(last._issued, every);
+    if (next < today - 20 * DAY) continue; // the plan stopped: its next installment never came
+    if (single) estimated++;
+    while (next < end && next < horizon) {
+      proj.push({ kind: 'plan', when: iso(Math.max(next, today) + payDays * DAY), amount: last.billed, source: 'TaxDome', lane: laneOfInv(last), client: last.company || '', label: 'Installment' + (single ? ' (estimated every 3 months)' : ' (every ' + (every === 1 ? 'month' : every + ' months') + ')'), estimated: single });
+      next = addMonths(next, every);
+    }
+  }
+  // 3. Signed engagements with nothing (or not everything) billed yet: the unbilled amount, expected next month.
+  let unknownAmount = 0;
+  for (const r of active) {
+    if (!r.signed || r.paid) continue;
+    if (r._inv.some(i => i._rec)) continue; // on a payment plan: its installments are counted above
+    const left = (r.amount || 0) - r.billed;
+    if (r.billed === 0 && !r.amount) { unknownAmount++; continue; }
+    if (left <= 0.5) continue;
+    const close = r.closed ? Date.parse(r.closed) : null;
+    const when = close && close > today ? close : addMonths(today, 1);
+    proj.push({ kind: 'unbilled', when: iso(when), amount: left, source: r.sources.join(' + '), lane: r.lane, client: r.company || r.name, label: 'Signed, not billed yet' + (r.billed ? ' (rest of ' + r.name + ')' : ''), dealUrl: r.url, deal: r.name });
+  }
+  proj.sort((a, b) => a.when.localeCompare(b.when));
+
   const strip = r => { const o = {}; for (const [k, v] of Object.entries(r)) if (k[0] !== '_') o[k] = v; return o; };
   return {
     asOf: new Date(nowMs).toISOString(), totals, sources,
     funnel: [{ k: 'notSent', l: 'Not sent', n: totals.notSent }, { k: 'awaiting', l: 'Awaiting signature', n: totals.awaiting },
       { k: 'signedOpen', l: 'Signed, not paid', n: totals.signed - totals.paid }, { k: 'paid', l: 'Paid', n: totals.paid }],
     byPipeline: group(r => r.pipeline), byOwner: group(r => r.owner), byMonth, aging,
+    lanes: LANES.filter(l => rows.some(r => r.lane === l) || invOut.some(i => i.lane === l)),
+    pipelines: [...new Set(rows.map(r => r.pipeline))].map(pl => ({ pipeline: pl, lane: laneFor(pl, laneMap), defaultLane: defaultLane(pl), set: !!(laneMap && laneMap[pl]) })),
+    invoices: invOut, projection: proj, projectionNotes: { estimatedPlans: estimated, signedNoAmount: unknownAmount, avgDaysToPay: payDays },
     deals: rows.map(strip).sort((a, b) => (b.created || '').localeCompare(a.created || '')),
     openInvoices: invoiceList,
   };
@@ -340,7 +419,7 @@ async function fetchTaxDome(td) {
   }
 }
 
-function makeLeadershipRouter({ hubspot, taxdome, clock }) {
+function makeLeadershipRouter({ hubspot, taxdome, store, clock }) {
   const router = express.Router();
   const hs = hubspot;
   const wrap = fn => async (req, res, next) => {
@@ -371,12 +450,25 @@ function makeLeadershipRouter({ hubspot, taxdome, clock }) {
     const hsOn = !!(hs && hs.configured), tdOn = !!(taxdome && taxdome.configured);
     if (!hsOn && !tdOn) return { configured: false };
     if (req.query.refresh === '1' && hsOn) hs.clearCache();
-    const [data, td] = await Promise.all([hsOn ? fetchAll(hs) : {}, tdOn ? fetchTaxDome(taxdome) : null]);
+    const [data, td, lanes] = await Promise.all([hsOn ? fetchAll(hs) : {}, tdOn ? fetchTaxDome(taxdome) : null, store ? store.getDoc('leadership/lanes').catch(() => null) : null]);
     return Object.assign({ configured: true, portalId: hsOn ? hs.portalId : '', hubspot: hsOn, taxdome: tdOn },
-      build(Object.assign(data, { td, now: clock ? clock() : undefined, recordUrl: hsOn ? hs.recordUrl : undefined })));
+      build(Object.assign(data, { td, laneMap: (lanes && lanes.map) || null, now: clock ? clock() : undefined, recordUrl: hsOn ? hs.recordUrl : undefined })));
+  }));
+
+  // Owners choose which lane each HubSpot pipeline belongs to.
+  router.post('/api/leadership/lanes', requireCsrf, wrap(async req => {
+    if (!atLeast(req.user, 'Owner')) throw new HttpError(403, 'Only an owner sets lanes.');
+    if (!store) throw new HttpError(503, 'Lane settings can\'t be saved right now.');
+    const map = {};
+    for (const [k, v] of Object.entries((req.body && req.body.map) || {})) {
+      if (typeof k !== 'string' || k.length > 200 || !LANES.includes(v)) continue;
+      if (v !== defaultLane(k)) map[k] = v;
+    }
+    await store.setDoc('leadership/lanes', { map, updatedAt: new Date().toISOString(), updatedBy: req.user.email || req.user.id || '' });
+    return { ok: true, map };
   }));
 
   return router;
 }
 
-module.exports = { build, stageKinds, fetchAll, fetchTaxDome, norm, makeLeadershipRouter, DEAL_PROPS, QUOTE_PROPS, INVOICE_PROPS };
+module.exports = { LANES, defaultLane, build, stageKinds, fetchAll, fetchTaxDome, norm, makeLeadershipRouter, DEAL_PROPS, QUOTE_PROPS, INVOICE_PROPS };

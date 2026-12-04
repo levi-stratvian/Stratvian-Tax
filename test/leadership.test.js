@@ -223,3 +223,50 @@ test('leadership route: TaxDome alone is enough, and it only reads', async () =>
     assert.ok(seen.every(p => ['/proposals', '/bills', '/clients'].includes(p)));
   } finally { srv.closeAllConnections && srv.closeAllConnections(); srv.close(); }
 });
+
+/* ---------- Lanes and projected revenue ---------- */
+const { defaultLane } = require('../src/apps/leadership');
+test('lanes: pipelines group into the firm lanes by name; TaxDome is Tax Compliance', () => {
+  assert.strictEqual(defaultLane('Tax Compliance - New Engagement'), 'Tax Compliance');
+  assert.strictEqual(defaultLane('TaxDome engagement letters'), 'Tax Compliance');
+  for (const p of ['Dual Entity Tax Strategy', 'Specialty Tax Pipeline', 'Cost Segregation', 'R&D Tax Credit', 'Tax Deferral', 'Charitable Land Donation', 'Elk Ridge STR', 'Champ Plan Pipeline', 'Tax Strategy - New Lead']) assert.strictEqual(defaultLane(p), 'Tax Strategy', p);
+  assert.strictEqual(defaultLane('Real Estate - Residential Sales'), 'Real Estate');
+  assert.strictEqual(defaultLane('Property Management - Onboarding'), 'Property Management');
+  const b = build(Object.assign({ now: NOW, td: TD, laneMap: { 'Cost Segregation': 'Real Estate' } }, DATA));
+  assert.strictEqual(b.deals.find(d => d.id === '6').lane, 'Real Estate');
+  assert.strictEqual(b.deals.find(d => d.id === '3').lane, 'Tax Compliance');
+  assert.ok(b.invoices.every(i => i.lane));
+  assert.strictEqual(b.invoices.find(i => i.id === 'td-7003').lane, 'Tax Compliance');
+});
+
+test('projection: open invoices, payment-plan installments and signed-but-unbilled work, by month', () => {
+  const td = JSON.parse(JSON.stringify(TD));
+  // A monthly plan for Porter, started Oct 1: Oct, Nov and Dec paid, so Jan through Sep 2027 are still to come.
+  for (const [i, m] of [[1, '10'], [2, '11'], [3, '12']]) td.bills.push({ id: 7100 + i, client_id: 51, invoice_number: 'P' + i, amount: 100, paid_amount: 100, unpaid_amount: 0, status: 'paid', recurring_invoice_id: 55, created_at: '2026-10-01T00:00:00Z', posted_at: '2026-' + m + '-01T12:00:00Z', paid_at: '2026-' + m + '-02T12:00:00Z' });
+  // A plan that stopped in June: nothing projected.
+  td.bills.push({ id: 7200, client_id: 52, amount: 999, paid_amount: 999, unpaid_amount: 0, status: 'paid', recurring_invoice_id: 66, created_at: '2026-05-01T00:00:00Z', posted_at: '2026-05-01T12:00:00Z', paid_at: '2026-05-02T12:00:00Z' });
+  td.bills.push({ id: 7201, client_id: 52, amount: 999, paid_amount: 999, unpaid_amount: 0, status: 'paid', recurring_invoice_id: 66, created_at: '2026-05-01T00:00:00Z', posted_at: '2026-06-01T12:00:00Z', paid_at: '2026-06-02T12:00:00Z' });
+  const b = build(Object.assign({ now: NOW, td }, DATA));
+  const plan = b.projection.filter(p => p.kind === 'plan');
+  assert.strictEqual(plan.length, 9);
+  assert.ok(plan.every(p => p.amount === 100 && p.client === 'Porter Estate'));
+  assert.strictEqual(plan[0].when.slice(0, 7), '2027-01');
+  assert.ok(!b.projection.some(p => p.amount === 999));
+  const late = b.projection.filter(p => p.kind === 'late');
+  assert.deepStrictEqual(late.map(p => p.amount).sort(), [1000, 400]);
+  assert.ok(late.every(p => p.when === '2026-12-03'));
+  // Deal 7: signed (EL date), $1,000, nothing billed: expected next month.
+  const un = b.projection.filter(p => p.kind === 'unbilled');
+  assert.ok(un.some(p => p.deal === 'Deal 7' && p.amount === 1000 && p.when.slice(0, 7) === '2027-01'));
+});
+
+test('lanes route: only owners save the lane map', async () => {
+  const { csrfFor } = require('../src/auth');
+  const post = async (role, map) => { as('o@stratvian.com', role); const r = await fetch(base + '/api/leadership/lanes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfFor('o@stratvian.com') }, body: JSON.stringify({ map }) }); return { status: r.status, body: await r.json() }; };
+  assert.strictEqual((await post('Admin', { 'Cost Segregation': 'Real Estate' })).status, 403);
+  const ok = await post('Owner', { 'Cost Segregation': 'Real Estate', 'Tax Compliance - New Engagement': 'Tax Compliance', 'X': 'Nonsense' });
+  assert.strictEqual(ok.status, 200);
+  assert.deepStrictEqual(ok.body.map, { 'Cost Segregation': 'Real Estate' });
+  const r = await get(base, '/api/leadership/engagements');
+  assert.strictEqual(r.body.deals.find(d => d.id === '6').lane, 'Real Estate');
+});

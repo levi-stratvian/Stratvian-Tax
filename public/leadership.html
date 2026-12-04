@@ -76,6 +76,13 @@
   a.lk{color:var(--forest);font-weight:600;text-decoration:none}a.lk:hover{text-decoration:underline}
   .dots{display:inline-flex;gap:3px;vertical-align:middle}.dots i{width:9px;height:9px;border-radius:50%;background:#dde3df;display:block}.dots i.on{background:var(--c3)}
   .warn-row td{background:#fff8f6}
+  .lanes{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;border-bottom:1px solid var(--line);padding-bottom:10px}
+  .lanes button{font:600 13px Inter;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+  .lanes button.on{background:var(--forest);border-color:var(--forest);color:#fff}
+  .lanes button .c{font-weight:500;opacity:.75;margin-left:6px}
+  .big{font:700 22px "Plus Jakarta Sans",Inter,sans-serif;color:var(--forest)}
+  details.set summary{cursor:pointer;font-weight:600;color:var(--forest)}
+  details.set select{font:inherit;font-size:12.5px;padding:4px 6px;border-radius:6px;border:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -84,124 +91,173 @@
     <div id="brand"></div>
     <div id="appsMenu"></div>
     <div class="nav-label">Show</div>
-    <label class="fld"><span>Lane (HubSpot pipeline)</span><select id="fPipe"><option value="">All lanes</option></select></label>
+    <label class="fld"><span>Pipeline in this lane</span><select id="fPipe"><option value="">All pipelines</option></select></label>
     <label class="fld"><span>Owner</span><select id="fOwner"><option value="">Everyone</option></select></label>
     <label class="fld"><span>Source</span><select id="fSrc"><option value="">HubSpot and TaxDome</option><option value="HubSpot">HubSpot deals</option><option value="TaxDome">TaxDome proposals</option><option value="both">In both</option></select></label>
     <button class="side-btn" id="refresh" type="button">Refresh</button>
-    <div class="side-note">Read-only from HubSpot and TaxDome. <b>Sent</b>: a HubSpot quote or TaxDome proposal went out, or the deal reached a sent stage. <b>Signed</b>: the quote or proposal was signed, or the deal reached an EL signed / won stage. <b>Paid</b>: every invoice on it is paid (HubSpot or TaxDome). A TaxDome proposal for the same client as a HubSpot deal is folded into that deal. Data is up to 5 minutes old.</div>
+    <div class="side-note">Read-only from HubSpot and TaxDome. <b>Sent</b>: a HubSpot quote or TaxDome proposal went out, or the deal reached a sent stage. <b>Signed</b>: the quote or proposal was signed, or the deal reached an EL signed / won stage. <b>Paid</b>: every invoice on it is paid. A TaxDome proposal for the same client as a HubSpot deal is folded into that deal. Data is up to 5 minutes old.</div>
   </aside>
-  <main id="main"><div class="empty">Loading from HubSpot…</div></main>
+  <main id="main"><div class="empty">Loading from HubSpot and TaxDome…</div></main>
 </div>
 <script>
 (function () {
   'use strict';
   if (window.StratvianApps) { document.getElementById('brand').innerHTML = window.StratvianApps.brand('Leadership'); window.StratvianApps.mount(document.getElementById('appsMenu'), 'leadership'); }
-  var D = null, pipe = '', owner = '', src = '', step = '', list = 'awaiting', q = '';
+  var OWNER = (window.CURRENT_USER || {}).role === 'Owner';
+  var D = null, lane = decodeURIComponent((location.hash.match(/lane=([^&]+)/) || [])[1] || 'Tax Compliance'), pipe = '', owner = '', src = '', step = '', list = 'awaiting', q = '';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var money = function (v) { return '$' + Math.round(v || 0).toLocaleString('en-US'); };
   var kmoney = function (v) { v = v || 0; return v >= 1000000 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 10000 ? '$' + Math.round(v / 1000) + 'k' : money(v); };
   var n0 = function (v) { return v == null ? '–' : Number(v).toLocaleString('en-US'); };
   var fmtDate = function (d) { if (!d) return '–'; return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+  var mon = function (m) { return new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }); };
+  var sum = function (a, f) { return a.reduce(function (s, x) { return s + (f(x) || 0); }, 0); };
   var STEP = { notSent: 'var(--c0)', awaiting: 'var(--c1)', signedOpen: 'var(--c2)', paid: 'var(--c3)' };
   var STEPTXT = { notSent: '#33413a', awaiting: '#3b2d06' };
+  var PK = { late: ['Late invoices', 'var(--red)'], open: ['Open invoices', 'var(--c2)'], plan: ['Payment plan installments', 'var(--c3)'], unbilled: ['Signed, not billed yet', 'var(--gold)'] };
 
   async function load(refresh) {
-    $('main').innerHTML = D ? $('main').innerHTML : '<div class="empty">Loading from HubSpot…</div>';
     try {
       var r = await fetch('/api/leadership/engagements' + (refresh ? '?refresh=1' : ''), { credentials: 'same-origin' });
       var j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Leadership couldn’t be loaded.');
       D = j;
       if (!D.configured) { $('main').innerHTML = '<h1>Stratvian Leadership</h1><div class="card"><b>Neither HubSpot nor TaxDome is connected yet.</b><p class="muted">An owner connects them under Admin.</p></div>'; return; }
+      if (lane !== 'All' && D.lanes.indexOf(lane) < 0) lane = D.lanes[0] || 'All';
       filters(); render();
     } catch (e) { $('main').innerHTML = '<div class="card"><b>Couldn’t load Leadership.</b><p class="muted">' + esc(e.message) + '</p></div>'; }
   }
-  function filters() {
-    var ps = D.byPipeline.map(function (p) { return p.key; }), os = D.byOwner.map(function (p) { return p.key; });
-    $('fPipe').innerHTML = '<option value="">All lanes</option>' + ps.map(function (p) { return '<option' + (p === pipe ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
-    $('fOwner').innerHTML = '<option value="">Everyone</option>' + os.map(function (p) { return '<option' + (p === owner ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
-  }
+  function inLane(x) { return lane === 'All' || x.lane === lane; }
   function srcOk(r) { var s = r.sources || []; return !src || (src === 'both' ? s.length > 1 : s.indexOf(src) >= 0); }
-  function deals() { return D.deals.filter(function (r) { return (!pipe || r.pipeline === pipe) && (!owner || r.owner === owner) && srcOk(r); }); }
+  function filters() {
+    var rows = D.deals.filter(inLane);
+    var ps = [], os = [];
+    rows.forEach(function (r) { if (ps.indexOf(r.pipeline) < 0) ps.push(r.pipeline); if (os.indexOf(r.owner) < 0) os.push(r.owner); });
+    if (ps.indexOf(pipe) < 0) pipe = ''; if (os.indexOf(owner) < 0) owner = '';
+    $('fPipe').innerHTML = '<option value="">All pipelines</option>' + ps.sort().map(function (p) { return '<option' + (p === pipe ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+    $('fOwner').innerHTML = '<option value="">Everyone</option>' + os.sort().map(function (p) { return '<option' + (p === owner ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+  }
+  function deals() { return D.deals.filter(function (r) { return inLane(r) && (!pipe || r.pipeline === pipe) && (!owner || r.owner === owner) && srcOk(r); }); }
+  function scoped() { return pipe || owner || src; }
+  function invs() {
+    var names = null;
+    if (scoped()) { names = {}; deals().forEach(function (r) { names[r.name] = 1; }); }
+    return D.invoices.filter(function (i) { return inLane(i) && (!names || names[i.deal] || (!pipe && !owner && src && i.source === src && !i.deal)); });
+  }
+  function projection() {
+    var names = null;
+    if (scoped()) { names = {}; deals().forEach(function (r) { names[r.company] = 1; names[r.name] = 1; }); }
+    return D.projection.filter(function (p) { return inLane(p) && (!names || names[p.client] || names[p.deal]); });
+  }
   function stepOf(r) { return r.lost ? 'lost' : r.paid ? 'paid' : r.signed ? 'signedOpen' : r.sent ? 'awaiting' : 'notSent'; }
   function tile(k, v, d, warn) { return '<div class="tile' + (warn ? ' warn' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>'; }
   function link(u, t) { return u ? '<a class="lk" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' : '<b>' + esc(t) + '</b>'; }
   function srcPill(sn) { return '<span class="pill" style="font-size:10px;padding:1px 6px;margin-top:3px;' + (sn === 'TaxDome' ? 'background:#e8f1f7;color:#1f4f6b' : 'background:#fdf0e6;color:#a4521b') + '">' + esc(sn) + '</span>'; }
   function dots(r) { return '<span class="dots" title="Sent · Signed · Paid"><i class="' + (r.sent ? 'on' : '') + '"></i><i class="' + (r.signed ? 'on' : '') + '"></i><i class="' + (r.paid ? 'on' : '') + '"></i></span>'; }
-  function pill(s) { var c = s === 'Paid' ? '' : s === 'Awaiting signature' ? 'amber' : s === 'Lost' ? '' : s === 'Not sent' ? '' : 'amber'; return '<span class="pill ' + c + '">' + esc(s) + '</span>'; }
+  function pill(s) { var c = s === 'Awaiting signature' || /^Signed/.test(s) ? 'amber' : ''; return '<span class="pill ' + c + '">' + esc(s) + '</span>'; }
+  function monthsBack() { var a = [], d = new Date(D.asOf); for (var i = 11; i >= 0; i--) a.push(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7)); return a; }
+  function monthsAhead() { var a = [], d = new Date(D.asOf); for (var i = 0; i < 12; i++) a.push(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + i, 1)).toISOString().slice(0, 7)); return a; }
 
-  function monthChart(rows) {
-    var W = 760, H = 210, L = 46, B = 26, T = 12, w = (W - L - 8) / rows.length;
-    var max = Math.max(1, Math.max.apply(null, rows.map(function (m) { return Math.max(m.billed, m.collected); })));
-    var cmax = Math.max(1, Math.max.apply(null, rows.map(function (m) { return Math.max(m.sent, m.signed); })));
-    var y = function (v) { return T + (H - T - B) * (1 - v / max); }, yc = function (v) { return T + (H - T - B) * (1 - v / cmax); };
-    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Billed, collected and engagements signed by month">';
+  function bars(cols, keys, colors, label) {
+    var W = 760, H = 220, L = 50, B = 26, T = 14, w = (W - L - 8) / cols.length;
+    var tot = cols.map(function (c) { return keys.reduce(function (s, k) { return s + (c[k] || 0); }, 0); });
+    var max = Math.max(1, Math.max.apply(null, tot));
+    var y = function (v) { return T + (H - T - B) * (1 - v / max); };
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(label) + '">';
     [0, .5, 1].forEach(function (f) { var yy = y(max * f); s += '<line x1="' + L + '" x2="' + (W - 8) + '" y1="' + yy + '" y2="' + yy + '" stroke="#ece9df"/><text x="' + (L - 6) + '" y="' + (yy + 4) + '" text-anchor="end">' + kmoney(max * f) + '</text>'; });
-    rows.forEach(function (m, i) {
-      var x = L + i * w + w * .14, bw = w * .34;
-      s += '<rect x="' + x + '" y="' + y(m.billed) + '" width="' + bw + '" height="' + (H - B - y(m.billed)) + '" rx="2" fill="#cfd8d3"><title>' + m.month + ' billed ' + money(m.billed) + '</title></rect>';
-      s += '<rect x="' + (x + bw + 2) + '" y="' + y(m.collected) + '" width="' + bw + '" height="' + (H - B - y(m.collected)) + '" rx="2" fill="var(--c3)"><title>' + m.month + ' collected ' + money(m.collected) + '</title></rect>';
-      s += '<text x="' + (L + i * w + w / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + new Date(m.month + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }) + '</text>';
+    cols.forEach(function (c, i) {
+      var x = L + i * w + w * .18, bw = w * .64, base = H - B;
+      keys.forEach(function (k, j) { var v = c[k] || 0; if (!v) return; var h = (H - T - B) * v / max; base -= h; s += '<rect x="' + x + '" y="' + base + '" width="' + bw + '" height="' + h + '" fill="' + colors[j] + '"><title>' + mon(c.month) + ' · ' + esc(c.labels ? c.labels[j] : k) + ': ' + money(v) + '</title></rect>'; });
+      if (tot[i]) s += '<text x="' + (x + bw / 2) + '" y="' + (y(tot[i]) - 4) + '" text-anchor="middle" style="fill:var(--ink);font-weight:600">' + kmoney(tot[i]) + '</text>';
+      s += '<text x="' + (L + i * w + w / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + mon(c.month) + '</text>';
     });
-    var pts = rows.map(function (m, i) { return (L + i * w + w / 2) + ',' + yc(m.signed); }).join(' ');
-    s += '<polyline points="' + pts + '" fill="none" stroke="var(--gold)" stroke-width="2.5"/>';
-    rows.forEach(function (m, i) { s += '<circle cx="' + (L + i * w + w / 2) + '" cy="' + yc(m.signed) + '" r="3.5" fill="var(--gold)"><title>' + m.month + ': ' + m.signed + ' signed, ' + m.sent + ' sent</title></circle>'; });
     return s + '</svg>';
   }
 
   function render() {
-    var rows = deals(), T = D.totals;
-    var live = rows.filter(function (r) { return !r.lost; });
-    var cnt = function (f) { return live.filter(f).length; }, amt = function (f) { return live.filter(f).reduce(function (s, r) { return s + (r.amount || 0); }, 0); };
-    var filtered = pipe || owner || src;
-    var openBal = filtered ? live.reduce(function (s, r) { return s + r.balance; }, 0) : T.openBalance;
-    var h = '<h1>Stratvian Leadership</h1><p class="lede">Engagements sent, signed and paid' + (pipe ? ' in <b>' + esc(pipe) + '</b>' : ' across every lane') + (owner ? ' for <b>' + esc(owner) + '</b>' : '') + '. From ' + [D.hubspot ? 'HubSpot' : '', D.taxdome ? 'TaxDome' : ''].filter(Boolean).join(' and ') + ', as of ' + new Date(D.asOf).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.</p>';
-
+    var rows = deals(), live = rows.filter(function (r) { return !r.lost; }), I = invs(), open = I.filter(function (i) { return i.open; });
+    var yr = new Date(D.asOf).getUTCFullYear() + '';
+    var P = projection();
+    var cnt = function (f) { return live.filter(f).length; }, amt = function (f) { return sum(live.filter(f), function (r) { return r.amount; }); };
+    var counts = {}; D.deals.forEach(function (r) { if (!r.lost) counts[r.lane] = (counts[r.lane] || 0) + 1; });
+    var h = '<h1>Stratvian Leadership</h1><p class="lede">Engagements sent, signed, paid and still to come' + (lane === 'All' ? ' across every lane' : ' in <b>' + esc(lane) + '</b>') + (pipe ? ' · ' + esc(pipe) : '') + (owner ? ' · ' + esc(owner) : '') + '. From ' + [D.hubspot ? 'HubSpot' : '', D.taxdome ? 'TaxDome' : ''].filter(Boolean).join(' and ') + ', as of ' + new Date(D.asOf).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.</p>';
+    h += '<div class="lanes">' + D.lanes.concat(['All']).map(function (l) { return '<button data-lane="' + esc(l) + '" class="' + (l === lane ? 'on' : '') + '">' + esc(l === 'All' ? 'All lanes' : l) + '<span class="c">' + n0(l === 'All' ? D.deals.filter(function (r) { return !r.lost; }).length : (counts[l] || 0)) + '</span></button>'; }).join('') + '</div>';
     var S = D.sources || {};
-    if (S.taxdome && S.taxdome.error) h += '<div class="banner">TaxDome proposals and invoices aren’t included: ' + esc(S.taxdome.error) + ' The TaxDome key needs read access to proposals, bills and clients (TaxDome &gt; Settings &gt; API &amp; MCP).</div>';
-    else if (S.taxdome && S.taxdome.connected) h += '<p class="sub" style="margin:-10px 0 14px">' + n0(S.hubspot.deals) + ' HubSpot deals · ' + n0(S.taxdome.proposals) + ' TaxDome proposals (' + n0(S.taxdome.merged) + ' folded into a HubSpot deal for the same client) · ' + n0(S.hubspot.invoices + S.taxdome.invoices) + ' invoices.</p>';
+    if (S.taxdome && S.taxdome.error) h += '<div class="banner">TaxDome proposals and invoices aren’t included: ' + esc(S.taxdome.error) + '</div>';
+
+    var next90 = sum(P.filter(function (p) { return (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; }), function (p) { return p.amount; });
+    var collectedYtd = sum(I.filter(function (i) { return i.isPaid && (i.paidOn || '').slice(0, 4) === yr; }), function (i) { return i.paid; });
+    var avgPay = (function () { var a = I.map(function (i) { return i.daysToPay; }).filter(function (x) { return x != null; }); return a.length ? Math.round(sum(a, function (x) { return x; }) / a.length) : null; })();
     h += '<div class="tiles">' +
-      tile('Engagements', n0(live.length), n0(rows.length - live.length) + ' lost not counted') +
       tile('Awaiting signature', n0(cnt(function (r) { return r.sent && !r.signed; })), kmoney(amt(function (r) { return r.sent && !r.signed; })) + ' in letters out') +
       tile('Signed', n0(cnt(function (r) { return r.signed; })), kmoney(amt(function (r) { return r.signed; })) + ' signed value') +
-      tile('Signed, not invoiced', n0(cnt(function (r) { return r.signed && !r.paid && !r.invoices.some(function (i) { return i.status !== 'voided' && i.status !== 'draft'; }); })), 'Ready to bill', false) +
-      tile('Open invoices', kmoney(openBal), n0(filtered ? live.reduce(function (s, r) { return s + r.invoices.filter(function (i) { return i.balance > 0; }).length; }, 0) : T.openInvoices) + ' unpaid', T.overdueBalance > 0 && !filtered) +
-      tile('Collected this year', kmoney(T.collectedYtd), 'Avg ' + (T.avgDaysToPay == null ? '–' : T.avgDaysToPay + ' days') + ' to pay') + '</div>';
+      tile('Signed, not invoiced', n0(cnt(function (r) { return r.signed && !r.paid && !r.invoices.some(function (i) { return ['voided', 'draft', 'scheduled'].indexOf(i.status) < 0; }); })), 'Ready to bill') +
+      tile('Open invoices', kmoney(sum(open, function (i) { return i.balance; })), n0(open.length) + ' unpaid · ' + kmoney(sum(open.filter(function (i) { return i.daysOverdue > 0; }), function (i) { return i.balance; })) + ' late', open.some(function (i) { return i.daysOverdue > 0; })) +
+      tile('Collected in ' + yr, kmoney(collectedYtd), 'Avg ' + (avgPay == null ? '–' : avgPay + ' days') + ' to pay') +
+      tile('Coming in, next 90 days', kmoney(next90), 'From signed work') + '</div>';
 
     var steps = [['notSent', 'Not sent'], ['awaiting', 'Awaiting signature'], ['signedOpen', 'Signed, not paid'], ['paid', 'Paid']];
-    h += '<div class="card"><h2>Engagement funnel</h2><p class="sub">Click a step to list those engagements. Average time from letter sent to signed: <b>' + (T.avgDaysToSign == null ? '–' : T.avgDaysToSign + ' days') + '</b>.</p><div class="funnel">' +
+    var sg = live.map(function (r) { return r.daysToSign; }).filter(function (x) { return x != null; });
+    h += '<div class="card"><h2>Engagement funnel</h2><p class="sub">' + n0(live.length) + ' engagements. Click a step to list them. Average time from letter sent to signed: <b>' + (sg.length ? Math.round(sum(sg, function (x) { return x; }) / sg.length) + ' days' : '–') + '</b>.</p><div class="funnel">' +
       steps.map(function (s) { var n = live.filter(function (r) { return stepOf(r) === s[0]; }).length; return '<div class="fstep' + (step === s[0] ? ' on' : '') + '" data-step="' + s[0] + '" style="background:' + STEP[s[0]] + ';color:' + (STEPTXT[s[0]] || '#fff') + '"><div class="n">' + n0(n) + '</div><div class="l">' + s[1] + ' · ' + (live.length ? Math.round(n / live.length * 100) : 0) + '%</div></div>'; }).join('') + '</div></div>';
 
-    h += '<div class="two"><div class="card"><h2>Unpaid invoices by age</h2><p class="sub">All open HubSpot and TaxDome invoices' + (filtered ? ' (firm-wide)' : '') + '. TaxDome ones are aged from the invoice date once TaxDome marks them overdue. ' + n0(T.overdueInvoices) + ' past due, ' + money(T.overdueBalance) + '.</p>' + agingBars() + '</div>' +
-      '<div class="card chart"><h2>Billed, collected and signed by month</h2><p class="sub"><span class="sw" style="background:#cfd8d3"></span>Billed <span class="sw" style="background:var(--c3);margin-left:10px"></span>Collected <span class="sw" style="background:var(--gold);margin-left:10px"></span>Engagements signed (line). Firm-wide, last 12 months.</p>' + monthChart(D.byMonth) + '</div></div>';
+    // Projected revenue
+    var ahead = monthsAhead(), pk = ['late', 'open', 'plan', 'unbilled'];
+    var cols = ahead.map(function (m) { var c = { month: m, labels: pk.map(function (k) { return PK[k][0]; }) }; pk.forEach(function (k) { c[k] = sum(P.filter(function (p) { return p.kind === k && p.when.slice(0, 7) === m; }), function (p) { return p.amount; }); }); return c; });
+    var N = D.projectionNotes || {};
+    h += '<div class="card chart"><h2>Projected revenue</h2><p class="sub">Money still to come in from signed work, by the month it should arrive. ' + pk.map(function (k) { return '<span class="sw" style="background:' + PK[k][1] + ';margin-left:8px"></span>' + PK[k][0]; }).join(' ') +
+      '</p><div style="display:flex;gap:28px;flex-wrap:wrap;margin:4px 0 8px">' + pk.map(function (k) { return '<div><div class="muted" style="font-size:12px">' + PK[k][0] + '</div><div class="big">' + kmoney(sum(P.filter(function (p) { return p.kind === k; }), function (p) { return p.amount; })) + '</div></div>'; }).join('') +
+      '<div><div class="muted" style="font-size:12px">Next 12 months</div><div class="big">' + kmoney(sum(P, function (p) { return p.amount; })) + '</div></div></div>' +
+      bars(cols, pk, pk.map(function (k) { return PK[k][1]; }), 'Projected revenue by month') +
+      '<p class="sub" style="margin-top:8px">Open invoices land on their due date (or the invoice date plus the ' + n0(N.avgDaysToPay) + '-day average to pay); late ones this month. TaxDome payment plans repeat at their own rhythm through 12 months from their first invoice; ' + n0(N.estimatedPlans) + ' plans with only one invoice so far are estimated every 3 months. Signed HubSpot deals with nothing billed land on their close date or next month' + (N.signedNoAmount ? '; ' + n0(N.signedNoAmount) + ' signed engagements have no amount yet and aren’t counted' : '') + '.</p>' +
+      '<details style="margin-top:6px"><summary class="lk" style="cursor:pointer">See what’s coming in the next 90 days</summary>' + projTable(P) + '</details></div>';
 
-    h += '<div class="two"><div class="card"><h2>By lane</h2><p class="sub">HubSpot pipelines; TaxDome proposals not on a HubSpot deal have their own line. Click one to filter.</p>' + groupTable(D.byPipeline, 'pipe') + '</div><div class="card"><h2>By owner</h2><p class="sub">HubSpot deal owner or TaxDome proposal assignee. Click someone to filter.</p>' + groupTable(D.byOwner, 'owner') + '</div></div>';
+    // Collected by month + aging
+    var back = monthsBack();
+    var ccols = back.map(function (m) { return { month: m, c: sum(I.filter(function (i) { return i.isPaid && (i.paidOn || '').slice(0, 7) === m; }), function (i) { return i.paid; }), labels: ['Collected'] }; });
+    h += '<div class="two"><div class="card chart"><h2>Collected by month</h2><p class="sub">Paid invoices, HubSpot and TaxDome, last 12 months. Total ' + kmoney(sum(ccols, function (c) { return c.c; })) + '.</p>' + bars(ccols, ['c'], ['var(--c3)'], 'Collected by month') + '</div>' +
+      '<div class="card"><h2>Unpaid invoices by age</h2><p class="sub">' + n0(open.length) + ' open, ' + money(sum(open, function (i) { return i.balance; })) + '. TaxDome ones are aged from the invoice date once TaxDome marks them overdue.</p>' + agingBars(open) + '</div></div>';
+
+    // By pipeline within the lane
+    h += '<div class="card"><h2>By pipeline</h2><p class="sub">' + (lane === 'All' ? 'Every HubSpot pipeline, and TaxDome proposals not on a HubSpot deal.' : 'The pipelines in ' + esc(lane) + '.') + ' Click one to filter.</p>' + pipeTable(D.deals.filter(function (r) { return inLane(r) && (!owner || r.owner === owner) && srcOk(r); })) + '</div>';
 
     h += '<div class="card"><h2>Engagements</h2><div class="tools"><div class="tabs">' +
-      [['awaiting', 'Awaiting signature'], ['signedOpen', 'Signed, not paid'], ['invoices', 'Open invoices'], ['all', 'All']].map(function (t) { return '<button class="chip' + (list === t[0] ? ' on' : '') + '" data-list="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
-      '</div><input id="q" type="search" placeholder="Search engagement, client or owner" value="' + esc(q) + '"></div><div class="scroll">' + listTable(rows) + '</div></div>';
+      [['awaiting', 'Awaiting signature'], ['signedOpen', 'Signed, not paid'], ['invoices', 'Open invoices'], ['all', 'All']].map(function (t) { return '<button class="chip' + (list === t[0] && !step ? ' on' : '') + '" data-list="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
+      '</div><input id="q" type="search" placeholder="Search engagement, client or owner" value="' + esc(q) + '"></div><div class="scroll">' + listTable(rows, open) + '</div></div>';
+    if (OWNER) h += laneSettings();
     $('main').innerHTML = h;
   }
-  function agingBars() {
-    var max = Math.max(1, Math.max.apply(null, D.aging.map(function (a) { return a.balance; })));
-    var col = ['var(--c3)', 'var(--c1)', '#d9822b', '#c1492f', 'var(--red)'];
-    return D.aging.map(function (a, i) { return '<div style="display:grid;grid-template-columns:118px 1fr 96px;gap:10px;align-items:center;margin:8px 0;font-size:13px"><span>' + esc(a.label) + '</span><div class="mini" style="height:14px;border-radius:7px"><i style="width:' + (a.balance / max * 100) + '%;background:' + col[i] + '"></i></div><span class="n" style="text-align:right;font-variant-numeric:tabular-nums"><b>' + money(a.balance) + '</b> <span class="muted">· ' + a.count + '</span></span></div>'; }).join('');
+  function projTable(P) {
+    var soon = P.filter(function (p) { return (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; });
+    if (!soon.length) return '<div class="empty">Nothing expected in the next 90 days.</div>';
+    return '<div class="scroll" style="margin-top:8px"><table><thead><tr><th>Expected</th><th>Client</th><th>What</th><th>From</th><th class="n">Amount</th></tr></thead><tbody>' + soon.map(function (p) {
+      return '<tr><td>' + fmtDate(p.when) + '</td><td>' + (p.dealUrl ? link(p.dealUrl, p.client) : esc(p.client)) + '</td><td><span class="sw" style="background:' + PK[p.kind][1] + '"></span>' + esc(p.label) + '</td><td>' + esc(p.source) + '</td><td class="n">' + money(p.amount) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
   }
-  function groupTable(g, kind) {
-    var cur = kind === 'pipe' ? pipe : owner;
-    return '<div class="scroll"><table><thead><tr><th>' + (kind === 'pipe' ? 'Lane' : 'Owner') + '</th><th class="n">Deals</th><th>Sent · Signed · Paid</th><th class="n">Awaiting</th><th class="n">Signed $</th><th class="n">Unpaid</th></tr></thead><tbody>' +
+  function agingBars(open) {
+    var B = [['Not due yet', function (i) { return !i.daysOverdue; }], ['1–30 days late', function (i) { return i.daysOverdue >= 1 && i.daysOverdue <= 30; }], ['31–60', function (i) { return i.daysOverdue > 30 && i.daysOverdue <= 60; }], ['61–90', function (i) { return i.daysOverdue > 60 && i.daysOverdue <= 90; }], ['Over 90', function (i) { return i.daysOverdue > 90; }]];
+    var A = B.map(function (b) { var a = open.filter(b[1]); return { label: b[0], count: a.length, balance: sum(a, function (i) { return i.balance; }) }; });
+    var max = Math.max(1, Math.max.apply(null, A.map(function (a) { return a.balance; })));
+    var col = ['var(--c3)', 'var(--c1)', '#d9822b', '#c1492f', 'var(--red)'];
+    return A.map(function (a, i) { return '<div style="display:grid;grid-template-columns:118px 1fr 96px;gap:10px;align-items:center;margin:10px 0;font-size:13px"><span>' + esc(a.label) + '</span><div class="mini" style="height:14px;border-radius:7px"><i style="width:' + (a.balance / max * 100) + '%;background:' + col[i] + '"></i></div><span style="text-align:right;font-variant-numeric:tabular-nums"><b>' + money(a.balance) + '</b> <span class="muted">· ' + a.count + '</span></span></div>'; }).join('');
+  }
+  function pipeTable(rows) {
+    var m = {};
+    rows.forEach(function (r) { var g = m[r.pipeline] || (m[r.pipeline] = { key: r.pipeline, deals: 0, awaiting: 0, signed: 0, paid: 0, signedAmount: 0, balance: 0 }); if (r.lost) return; g.deals++; if (r.sent && !r.signed) g.awaiting++; if (r.signed) { g.signed++; g.signedAmount += r.amount; } if (r.paid) g.paid++; g.balance += r.balance; });
+    var g = Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.deals - a.deals; });
+    if (!g.length) return '<div class="empty">No engagements here.</div>';
+    return '<div class="scroll"><table><thead><tr><th>Pipeline</th><th class="n">Engagements</th><th>Sent · Signed · Paid</th><th class="n">Awaiting</th><th class="n">Signed</th><th class="n">Signed $</th><th class="n">Paid</th><th class="n">Unpaid</th></tr></thead><tbody>' +
       g.map(function (r) {
-        var live = r.deals - r.lost || 1;
-        var bar = '<div class="mini"><i style="width:' + (r.paid / live * 100) + '%;background:var(--c3)"></i><i style="width:' + ((r.signed - r.paid) / live * 100) + '%;background:var(--c2)"></i><i style="width:' + (r.awaiting / live * 100) + '%;background:var(--c1)"></i></div>';
-        return '<tr class="click' + (cur === r.key ? ' sel' : '') + '" data-' + kind + '="' + esc(r.key) + '"><td>' + esc(r.key) + '</td><td class="n">' + n0(r.deals - r.lost) + '</td><td>' + bar + '</td><td class="n">' + n0(r.awaiting) + '</td><td class="n">' + kmoney(r.signedAmount) + '</td><td class="n">' + (r.balance ? money(r.balance) : '–') + '</td></tr>';
+        var d = r.deals || 1;
+        var bar = '<div class="mini"><i style="width:' + (r.paid / d * 100) + '%;background:var(--c3)"></i><i style="width:' + ((r.signed - r.paid) / d * 100) + '%;background:var(--c2)"></i><i style="width:' + (r.awaiting / d * 100) + '%;background:var(--c1)"></i></div>';
+        return '<tr class="click' + (pipe === r.key ? ' sel' : '') + '" data-pipe="' + esc(r.key) + '"><td>' + esc(r.key) + '</td><td class="n">' + n0(r.deals) + '</td><td>' + bar + '</td><td class="n">' + n0(r.awaiting) + '</td><td class="n">' + n0(r.signed) + '</td><td class="n">' + kmoney(r.signedAmount) + '</td><td class="n">' + n0(r.paid) + '</td><td class="n">' + (r.balance ? money(r.balance) : '–') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   function match(s) { return !q || String(s || '').toLowerCase().indexOf(q.toLowerCase()) >= 0; }
-  function listTable(rows) {
-    if (list === 'invoices') {
-      var inv = D.openInvoices.filter(function (i) { return (!pipe || i.pipeline === pipe) && (match(i.deal) || match(i.company) || match(i.number)); });
-      if (owner || src) { var names = {}; rows.forEach(function (r) { names[r.name] = 1; }); inv = inv.filter(function (i) { return names[i.deal] || (!owner && i.source === src && !i.deal); }); }
+  function listTable(rows, open) {
+    if (list === 'invoices' && !step) {
+      var inv = open.filter(function (i) { return match(i.deal) || match(i.company) || match(i.number); }).sort(function (a, b) { return b.daysOverdue - a.daysOverdue || b.balance - a.balance; });
       if (!inv.length) return '<div class="empty">No open invoices here.</div>';
       return '<table><thead><tr><th>Invoice</th><th>From</th><th>Client</th><th>Engagement</th><th class="n">Balance</th><th>Issued</th><th>Due</th><th class="n">Days late</th></tr></thead><tbody>' + inv.map(function (i) {
         return '<tr class="' + (i.daysOverdue > 30 ? 'warn-row' : '') + '"><td>' + link(i.url, i.number || 'Invoice') + '</td><td>' + srcPill(i.source) + '</td><td>' + esc(i.company) + '</td><td>' + (i.deal ? link(i.dealUrl, i.deal) : '<span class="muted">Not on an engagement</span>') + '</td><td class="n">' + money(i.balance) + '</td><td>' + fmtDate(i.issued) + '</td><td>' + fmtDate(i.due) + '</td><td class="n">' + (i.daysOverdue ? '<span class="pill ' + (i.daysOverdue > 30 ? 'red' : 'amber') + '">' + i.daysOverdue + '</span>' : '–') + '</td></tr>';
@@ -216,20 +272,34 @@
     });
     if (list === 'awaiting' && !step) r2.sort(function (a, b) { return (b.waitingDays || 0) - (a.waitingDays || 0); });
     if (!r2.length) return '<div class="empty">Nothing here.</div>';
-    return (step ? '<p class="sub">Showing the funnel step you clicked. <a class="lk" href="#" data-clear="1">Show the tabs again</a></p>' : '') +
-      '<table><thead><tr><th>Engagement</th><th>Client</th><th>Lane · stage</th><th>Owner</th><th class="n">Amount</th><th>Progress</th><th>Status</th><th>Letter</th><th class="n">Unpaid</th></tr></thead><tbody>' + r2.slice(0, 400).map(function (r) {
+    return (step ? '<p class="sub">Showing the funnel step you clicked. <a class="lk" href="#" data-clear="1">Back to the lists</a></p>' : '') +
+      '<table><thead><tr><th>Engagement</th><th>Client</th><th>Pipeline · stage</th><th>Owner</th><th class="n">Amount</th><th>Progress</th><th>Status</th><th>Letter</th><th class="n">Unpaid</th></tr></thead><tbody>' + r2.slice(0, 400).map(function (r) {
         var letter = r.signedAt ? 'Signed ' + fmtDate(r.signedAt) : r.sentAt ? 'Sent ' + fmtDate(r.sentAt) + (r.waitingDays != null ? ' · <b>' + r.waitingDays + 'd</b>' : '') : (r.waitingDays != null ? '<b>' + r.waitingDays + 'd</b> waiting' : '–');
         return '<tr class="' + (r.waitingDays > 21 ? 'warn-row' : '') + '"><td>' + link(r.url, r.name) + '<div>' + (r.sources || []).map(srcPill).join(' ') + '</div></td><td>' + esc(r.company) + '</td><td><span class="muted">' + esc(r.pipeline) + '</span><br>' + esc(r.stage) + '</td><td>' + esc(r.owner) + '</td><td class="n">' + (r.amount ? money(r.amount) : '–') + '</td><td>' + dots(r) + '</td><td>' + pill(r.status) + '</td><td>' + letter + '</td><td class="n">' + (r.balance ? money(r.balance) : '–') + '</td></tr>';
       }).join('') + '</tbody></table>' + (r2.length > 400 ? '<p class="sub">Showing 400 of ' + r2.length + '. Search to narrow it down.</p>' : '');
   }
-
+  function laneSettings() {
+    var L = ['Tax Compliance', 'Tax Strategy', 'Real Estate', 'Property Management', 'Coaching', 'Other'];
+    return '<div class="card"><details class="set"><summary>Which lane each pipeline belongs to</summary><p class="sub" style="margin-top:8px">Owners only. Changes apply for everyone after you save.</p><table><thead><tr><th>Pipeline</th><th>Lane</th></tr></thead><tbody>' +
+      D.pipelines.slice().sort(function (a, b) { return a.pipeline.localeCompare(b.pipeline); }).map(function (p) { return '<tr><td>' + esc(p.pipeline) + '</td><td><select data-lanefor="' + esc(p.pipeline) + '">' + L.map(function (l) { return '<option' + (l === p.lane ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></td></tr>'; }).join('') +
+      '</tbody></table><button class="side-btn" style="width:auto;background:var(--forest);color:#fff;margin-top:10px" id="saveLanes" type="button">Save lanes</button></details></div>';
+  }
+  async function saveLanes() {
+    var map = {}; document.querySelectorAll('[data-lanefor]').forEach(function (s) { map[s.getAttribute('data-lanefor')] = s.value; });
+    try {
+      var r = await fetch('/api/leadership/lanes', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: JSON.stringify({ map: map }) });
+      var j = await r.json(); if (!r.ok) throw new Error(j.error || 'Couldn’t save.');
+      load(false);
+    } catch (e) { alert(e.message); }
+  }
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-step],[data-list],[data-pipe],[data-owner],[data-clear]'); if (!t) return;
-    if (t.dataset.clear) { e.preventDefault(); step = ''; }
-    else if (t.dataset.step) { step = step === t.dataset.step ? '' : t.dataset.step; if (step) list = 'all'; }
+    if (e.target.id === 'saveLanes') return saveLanes();
+    var t = e.target.closest('[data-lane],[data-step],[data-list],[data-pipe],[data-clear]'); if (!t) return;
+    if (t.dataset.lane) { lane = t.dataset.lane; pipe = ''; owner = ''; step = ''; history.replaceState(null, '', '#lane=' + encodeURIComponent(lane)); filters(); }
+    else if (t.dataset.clear) { e.preventDefault(); step = ''; }
+    else if (t.dataset.step) { step = step === t.dataset.step ? '' : t.dataset.step; }
     else if (t.dataset.list) { list = t.dataset.list; step = ''; }
     else if (t.dataset.pipe !== undefined) { pipe = pipe === t.dataset.pipe ? '' : t.dataset.pipe; filters(); }
-    else if (t.dataset.owner !== undefined) { owner = owner === t.dataset.owner ? '' : t.dataset.owner; filters(); }
     render();
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { q = e.target.value; var pos = e.target.selectionStart; render(); var i = $('q'); i.focus(); i.setSelectionRange(pos, pos); } });
