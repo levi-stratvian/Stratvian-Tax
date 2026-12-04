@@ -95,3 +95,34 @@ test('clients: owners\' goal and capacity settings apply', () => {
   assert.deepStrictEqual(c.capacity.map(x => x.name), ['Aman Amani', 'No tax manager']);
   assert.strictEqual(c.capacity[0].capacity, 60);
 });
+
+test('clients: HubSpot deals join the matching TaxDome relationship or become new clients, by lane', () => {
+  const deals = [
+    { id: 'd1', name: 'Smith 2026 strategy', company: 'Pat Smith', lane: 'Tax Strategy', pipeline: 'Cost Segregation', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-11-10', amount: 9000, owner: 'Justin Rupple' },
+    { id: 'd2', name: 'Ng Family 2026', company: 'Ng Family', lane: 'Tax Compliance', pipeline: 'Tax Compliance - New Engagement', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-12-01', amount: 4000, owner: 'Levi Collins' },
+    { id: 'd3', name: 'Not signed', company: 'Nobody', lane: 'Tax Compliance', signed: false, lost: false, sources: ['HubSpot'], amount: 9999 },
+  ];
+  const c = buildClients(TD, { now: NOW, deals });
+  const smith = c.relationships.find(r => r.name === 'Smith, Pat');
+  assert.deepStrictEqual(smith.lanes, ['Tax Compliance', 'Tax Strategy']);
+  assert.deepStrictEqual(smith.sources, ['TaxDome', 'HubSpot']);
+  assert.strictEqual(smith.laneStart['Tax Strategy'], '2026-11-10');
+  assert.strictEqual(smith.tdFee, 7200);
+  const ng = c.relationships.find(r => r.name === 'Ng Family');
+  assert.deepStrictEqual([ng.startMonth, ng.fee, ng.size, ng.lanes[0]], ['2026-12', 4000, '$3k–5k', 'Tax Compliance']);
+  assert.ok(!c.relationships.some(r => r.name === 'Nobody'));
+  // HubSpot alone is enough to build the tracker.
+  const h = buildClients(null, { now: NOW, deals });
+  assert.strictEqual(h.connected, true); assert.strictEqual(h.taxdome, false);
+  assert.strictEqual(h.relationships.length, 2);
+});
+
+test('clients: planning comes from tags, the Planning Client Type field or planning invoices when there is no planning job', () => {
+  const td = JSON.parse(JSON.stringify(TD));
+  td.tags.push({ id: 20, name: 'Planning: Q1 Jan' });
+  td.clientsAll.find(c => c.id === 3).tag_ids.push(20);
+  const c = buildClients(td, { now: NOW });
+  assert.deepStrictEqual(c.relationships.find(r => r.name === 'Lee, Sam').planning, ['Planning']);
+  td.clientsAll.find(c => c.id === 3).custom_fields = [{ id: 119414, value: 'Personal' }];
+  assert.deepStrictEqual(buildClients(td, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, ['Personal']);
+});

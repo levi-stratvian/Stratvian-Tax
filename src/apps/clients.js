@@ -44,8 +44,14 @@ function groupClients(clientIds, links) {
   return Object.values(groups);
 }
 
-function buildClients(td, { now, settings } = {}) {
-  if (!td || td.error) return { connected: false, error: td && td.error ? td.error : null };
+const NOISE = /\b(llc|l l c|inc|incorporated|corp|corporation|co|company|pllc|pc|ltd|lp|llp|the|and|trust|estate|of|dba)\b/g;
+const norm = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(NOISE, ' ').replace(/\s+/g, ' ').trim();
+/** "Smith, Pat" and "Pat Smith" read the same. */
+const nameKeys = s => { const n = norm(s); if (!n) return []; const parts = String(s || '').split(','); const flip = parts.length === 2 ? norm(parts[1] + ' ' + parts[0]) : ''; return [...new Set([n, flip].filter(x => x && x.length >= 4))]; };
+
+function buildClients(tdIn, { now, settings, deals = [] } = {}) {
+  const td = tdIn && !tdIn.error ? tdIn : { stages: [], members: [], tags: [], clientsAll: [], links: [], proposals: [], bills: [], jobs: [], assignments: [] };
+  if (!tdIn && !deals.length) return { connected: false };
   const nowMs = now ? Date.parse(now) : Date.now();
   const S = Object.assign({}, DEFAULTS, settings || {});
   const goal = Number(S.goal) > 0 ? Number(S.goal) : DEFAULTS.goal;
@@ -86,7 +92,12 @@ function buildClients(td, { now, settings } = {}) {
     const latest = retJobs.filter(x => !year || x.year === year || (!x.year && x.created > nowMs - 400 * DAY));
     const returns = {}; latest.forEach(x => { const t = returnType(x.pipeline); returns[t] = (returns[t] || 0) + 1; });
     const planJobs = jobInfo.filter(x => planningType(x.pipeline) && x.created > nowMs - 400 * DAY);
-    const planTypes = [...new Set(planJobs.map(x => planningType(x.pipeline)))];
+    const planField = cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.planningTypeFieldId || 119414)) || {}).value).filter(Boolean)[0];
+    const planTag = [...tags].some(t => /^(tax planning|tax plan|planning: )/i.test(t));
+    const planBilled = P.some(p => /planning/i.test(p.name || '')) || B.some(b => /planning/i.test(b.description || '') && (ts(b.posted_at) || 0) > nowMs - 400 * DAY);
+    let planTypes = [...new Set(planJobs.map(x => planningType(x.pipeline)))];
+    if (!planTypes.length && planField) planTypes = [String(planField)];
+    if (!planTypes.length && (planTag || planBilled)) planTypes = ['Planning'];
 
     // Annual fee from the latest signed letter's invoices (a payment plan is annualized).
     let fee = 0;
@@ -117,9 +128,37 @@ function buildClients(td, { now, settings } = {}) {
       start: iso(start), startMonth: ym(start), prospect, onboarding: onboardingOpen.map(x => x.stage).filter(Boolean),
       year, returns, returnCount: latest.length, planning: planTypes, planningCount: planTypes.length ? 1 : 0,
       fee: Math.round(fee), size: sizeOf(fee), manager, team, referral,
-      strategyOnly: tags.has('Strategy Only'),
+      strategyOnly: tags.has('Strategy Only'), lanes: ['Tax Compliance'], sources: ['TaxDome'], deals: [], tdFee: Math.round(fee), laneStart: start ? { 'Tax Compliance': iso(start) } : {},
+      _keys: [...new Set(cs.flatMap(c => nameKeys(c.company_name || c.account_name)))],
     });
   }
+
+  // HubSpot: signed deals join the TaxDome relationship for the same client (by name), or become their own.
+  const keyIndex = {};
+  rels.forEach(r => r._keys.forEach(k => { if (!keyIndex[k]) keyIndex[k] = r; }));
+  const findRel = d => {
+    for (const k of [...nameKeys(d.company), ...nameKeys(d.name)]) if (keyIndex[k]) return keyIndex[k];
+    const dn = norm(d.company + ' ' + d.name);
+    return rels.find(r => r._keys.some(k => k.length >= 8 && dn.includes(k))) || null;
+  };
+  for (const d of deals) {
+    if (d.lost || !d.signed || !(d.sources || []).includes('HubSpot')) continue;
+    const when = ts(d.signedAt) || ts(d.closed) || ts(d.created);
+    let r = findRel(d);
+    if (!r) {
+      const name = d.company || d.name;
+      r = { id: 'hs-' + d.id, name, accounts: d.company ? [d.company] : [], start: null, startMonth: null, prospect: false, onboarding: [], year: null, returns: {}, returnCount: 0,
+        planning: [], planningCount: 0, fee: 0, size: 'Unknown', manager: '', team: [], referral: '', strategyOnly: false, lanes: [], sources: [], deals: [], tdFee: 0, laneStart: {}, _keys: nameKeys(name) };
+      rels.push(r); r._keys.forEach(k => { if (!keyIndex[k]) keyIndex[k] = r; });
+    }
+    if (!r.lanes.includes(d.lane)) r.lanes.push(d.lane);
+    if (!r.sources.includes('HubSpot')) r.sources.push('HubSpot');
+    r.deals.push({ name: d.name, url: d.url, lane: d.lane, pipeline: d.pipeline, amount: d.amount, signedAt: d.signedAt, owner: d.owner });
+    if (when && (!ts(r.start) || when < ts(r.start))) { r.start = iso(when); r.startMonth = ym(when); r.prospect = false; }
+    if (when && (!r.laneStart[d.lane] || iso(when) < r.laneStart[d.lane])) r.laneStart[d.lane] = iso(when);
+    if (!r.sources.includes('TaxDome')) { r.fee += d.amount || 0; r.size = sizeOf(r.fee); }
+  }
+  rels.forEach(r => { delete r._keys; });
 
   const clientsNow = rels.filter(r => !r.prospect);
   const months = [];
@@ -150,7 +189,8 @@ function buildClients(td, { now, settings } = {}) {
   const last12 = byMonth.reduce((s, b) => s + b.clients, 0);
 
   return {
-    connected: true, goal, managers, sizes: sizeNames,
+    connected: true, taxdome: !!(tdIn && !tdIn.error), goal, managers, sizes: sizeNames,
+    onboardingJobs: onbJobs.map(j => ({ month: ym(ts(j.created_at)), open: !j.completed_at, stage: (stageInfo[String(j.pipeline_stage_id)] || {}).title || '' })),
     totals: {
       relationships: clientsNow.length, returns: sum(clientsNow, r => r.returnCount), planning: clientsNow.filter(r => r.planningCount).length,
       fees: sum(clientsNow, r => r.fee), avgFee: Math.round(sum(clientsNow, r => r.fee) / (clientsNow.filter(r => r.fee).length || 1)),

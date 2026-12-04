@@ -141,16 +141,12 @@
   }
   function deals() { return D.deals.filter(function (r) { return inLane(r) && (!pipe || r.pipeline === pipe) && (!owner || r.owner === owner) && srcOk(r); }); }
   function scoped() { return pipe || owner || src; }
-  function invs() {
-    var names = null;
-    if (scoped()) { names = {}; deals().forEach(function (r) { names[r.name] = 1; }); }
-    return D.invoices.filter(function (i) { return inLane(i) && (!names || names[i.deal] || (!pipe && !owner && src && i.source === src && !i.deal)); });
+  function itemOk(x) {
+    var ss = x.sources || [x.source];
+    return inLane(x) && (!pipe || x.pipeline === pipe) && (!owner || x.owner === owner) && (!src || (src === 'both' ? ss.length > 1 : ss.indexOf(src) >= 0));
   }
-  function projection() {
-    var names = null;
-    if (scoped()) { names = {}; deals().forEach(function (r) { names[r.company] = 1; names[r.name] = 1; }); }
-    return D.projection.filter(function (p) { return inLane(p) && (!names || names[p.client] || names[p.deal]); });
-  }
+  function invs() { return D.invoices.filter(itemOk); }
+  function projection() { return D.projection.filter(itemOk); }
   function stepOf(r) { return r.lost ? 'lost' : r.paid ? 'paid' : r.signed ? 'signedOpen' : r.sent ? 'awaiting' : 'notSent'; }
   function tile(k, v, d, warn) { return '<div class="tile' + (warn ? ' warn' : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>'; }
   function link(u, t) { return u ? '<a class="lk" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' : '<b>' + esc(t) + '</b>'; }
@@ -185,7 +181,7 @@
     var h = '<h1>Stratvian Leadership</h1><p class="lede">Engagements sent, signed, paid and still to come' + (lane === 'All' ? ' across every lane' : ' in <b>' + esc(lane) + '</b>') + (pipe ? ' · ' + esc(pipe) : '') + (owner ? ' · ' + esc(owner) : '') + '. From ' + [D.hubspot ? 'HubSpot' : '', D.taxdome ? 'TaxDome' : ''].filter(Boolean).join(' and ') + ', as of ' + new Date(D.asOf).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.</p>';
     h += '<div class="lanes">' + D.lanes.concat(['All']).map(function (l) { return '<button data-lane="' + esc(l) + '" class="' + (l === lane ? 'on' : '') + '">' + esc(l === 'All' ? 'All lanes' : l) + '<span class="c">' + n0(l === 'All' ? D.deals.filter(function (r) { return !r.lost; }).length : (counts[l] || 0)) + '</span></button>'; }).join('') + '</div>';
     var S = D.sources || {};
-    if ((lane === 'Tax Compliance' || lane === 'All') && D.clients && D.clients.connected) h += clientsSection(D.clients);
+    if (D.clients && D.clients.connected) h += clientsSection(D.clients);
     if (S.taxdome && S.taxdome.error) h += '<div class="banner">TaxDome proposals and invoices aren’t included: ' + esc(S.taxdome.error) + '</div>';
 
     var next90 = sum(P.filter(function (p) { return (Date.parse(p.when) - Date.parse(D.asOf)) <= 90 * 86400000; }), function (p) { return p.amount; });
@@ -233,10 +229,56 @@
 
   /* ---------- Client capacity & onboarding ---------- */
   var SZC = { 'Under $3k': '#c4ccc7', '$3k–5k': '#9cc3a8', '$5k–10k': '#3f8f6b', '$10k–20k': '#2c6e8f', '$20k+': '#173f36', 'Unknown': '#e6e1d3' };
-  function clientsSection(C) {
+  function laneView(C0) {
+    // The tracker for the lane on screen: each relationship's start and fee in this lane.
+    var C = Object.assign({}, C0);
+    var tc = lane === 'Tax Compliance', all = lane === 'All';
+    var feeIn = function (r) {
+      var deals = r.deals || [];
+      if (all) return r.tdFee + sum(deals.filter(function (d) { return !(d.lane === 'Tax Compliance' && r.tdFee); }), function (d) { return d.amount; });
+      if (tc && r.tdFee) return r.tdFee;
+      return sum(deals.filter(function (d) { return d.lane === lane; }), function (d) { return d.amount; });
+    };
+    var sizeOf = function (f) { return !f ? 'Unknown' : f < 3000 ? 'Under $3k' : f < 5000 ? '$3k–5k' : f < 10000 ? '$5k–10k' : f < 20000 ? '$10k–20k' : '$20k+'; };
+    C.relationships = C0.relationships.filter(function (r) { return all || (r.lanes || []).indexOf(lane) >= 0; }).map(function (r) {
+      var o = Object.assign({}, r);
+      o.start = all ? r.start : ((r.laneStart || {})[lane] || (r.prospect ? null : r.start));
+      o.startMonth = o.start ? o.start.slice(0, 7) : null;
+      o.fee = Math.round(feeIn(r)); o.size = sizeOf(o.fee);
+      if (!tc && !all) { o.returns = {}; o.returnCount = 0; o.planning = []; o.planningCount = 0; }
+      return o;
+    });
+    var now = C.relationships.filter(function (r) { return !r.prospect; });
+    C.byMonth = C0.byMonth.map(function (b) {
+      var n = now.filter(function (r) { return r.startMonth === b.month; }), sizes = {};
+      C0.sizes.forEach(function (sz) { sizes[sz] = n.filter(function (r) { return r.size === sz; }).length; });
+      return { month: b.month, goal: b.goal, started: (tc || all) ? b.started : 0, clients: n.length, returns: sum(n, function (r) { return r.returnCount; }), planning: n.filter(function (r) { return r.planningCount; }).length, fees: sum(n, function (r) { return r.fee; }), sizes: sizes };
+    });
+    var rbt = {}, pbt = {};
+    now.forEach(function (r) { Object.keys(r.returns || {}).forEach(function (k) { rbt[k] = (rbt[k] || 0) + r.returns[k]; }); (r.planning || []).forEach(function (p) { pbt[p] = (pbt[p] || 0) + 1; }); });
+    var withFee = now.filter(function (r) { return r.fee; });
+    C.totals = {
+      relationships: now.length, returns: sum(now, function (r) { return r.returnCount; }), planning: now.filter(function (r) { return r.planningCount; }).length,
+      fees: sum(now, function (r) { return r.fee; }), avgFee: Math.round(sum(withFee, function (r) { return r.fee; }) / (withFee.length || 1)),
+      newThisMonth: C.byMonth[C.byMonth.length - 1].clients, newLastMonth: C.byMonth[C.byMonth.length - 2].clients,
+      avg12: Math.round(sum(C.byMonth, function (b) { return b.clients; }) / 12 * 10) / 10,
+      inOnboarding: (tc || all) ? C0.totals.inOnboarding : 0, returnsByType: rbt, planByType: pbt,
+    };
+    if (!tc && !all) C.onboardingStages = [];
+    var yr = C.byMonth[C.byMonth.length - 1].month.slice(0, 4);
+    C.capacity = C0.capacity.map(function (m) {
+      var mine = now.filter(function (r) { return m.name === 'No tax manager' ? !r.manager : r.manager === m.name; });
+      return { name: m.name, capacity: m.capacity, relationships: mine.length, returns: sum(mine, function (r) { return r.returnCount; }), planning: mine.filter(function (r) { return r.planningCount; }).length, fees: sum(mine, function (r) { return r.fee; }), newThisYear: mine.filter(function (r) { return (r.start || '').slice(0, 4) === yr; }).length };
+    }).filter(function (m) { return m.relationships || m.name !== 'No tax manager'; });
+    var unl = now.filter(function (r) { return !r.manager; });
+    if (unl.length && !C.capacity.some(function (m) { return m.name === 'No tax manager'; })) C.capacity.push({ name: 'No tax manager', capacity: null, relationships: unl.length, returns: sum(unl, function (r) { return r.returnCount; }), planning: unl.filter(function (r) { return r.planningCount; }).length, fees: sum(unl, function (r) { return r.fee; }), newThisYear: unl.filter(function (r) { return (r.start || '').slice(0, 4) === yr; }).length });
+    return C;
+  }
+  function clientsSection(C0) {
+    var C = laneView(C0);
     var T = C.totals, goal = C.goal, cur = C.byMonth[C.byMonth.length - 1];
     var pctGoal = Math.min(100, Math.round(cur.clients / goal * 100));
-    var h = '<div class="card" style="border:2px solid var(--forest)"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 style="font-size:18px">Client capacity &amp; onboarding</h2><span class="muted" style="font-size:12.5px">From TaxDome. A client is a relationship: a household and its businesses.</span></div>';
+    var h = '<div class="card" style="border:2px solid var(--forest)"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2 style="font-size:18px">Client capacity &amp; onboarding</h2><span class="muted" style="font-size:12.5px">From TaxDome and HubSpot' + (lane === 'All' ? '' : ', ' + esc(lane)) + '. A client is a relationship: a household and its businesses.</span></div>';
     h += '<div class="tiles" style="margin:12px 0 14px">' +
       '<div class="tile"><div class="k">New clients this month</div><div class="v">' + cur.clients + '<span style="font-size:15px;color:var(--muted)"> / ' + goal + '</span></div><div class="mini" style="height:8px;margin-top:6px"><i style="width:' + pctGoal + '%;background:' + (cur.clients >= goal ? 'var(--c3)' : 'var(--gold)') + '"></i></div><div class="d">' + (cur.clients >= goal ? 'Goal hit 🎉' : (goal - cur.clients) + ' to go') + ' · ' + kmoney(cur.fees) + ' a year added</div></div>' +
       tile('Last month', n0(T.newLastMonth), 'Goal ' + goal + ' · 12-month avg ' + T.avg12) +
@@ -294,7 +336,7 @@
       '</div><input id="cq" type="search" placeholder="Search client, tax manager or referral" value="' + esc(cq) + '"></div>';
     h += lst.length ? '<div class="scroll" style="max-height:520px;overflow:auto"><table><thead><tr><th>Client</th><th>Became a client</th><th>Returns</th><th>Planning</th><th class="n">Annual fee</th><th>Size</th><th>Tax manager</th><th>Referral</th></tr></thead><tbody>' + lst.slice(0, 500).map(function (r) {
       var rets = Object.keys(r.returns).map(function (k) { return (r.returns[k] > 1 ? r.returns[k] + '× ' : '') + k; }).join(', ');
-      return '<tr><td><b>' + esc(r.name) + '</b>' + (r.accounts.length > 1 ? '<div class="muted" style="font-size:12px">' + esc(r.accounts.filter(function (a) { return a !== r.name; }).join(', ')) + '</div>' : '') + (r.strategyOnly ? ' <span class="pill">Strategy only</span>' : '') + '</td><td>' + (r.prospect ? '<span class="pill amber">Onboarding: ' + esc(r.onboarding[0] || '') + '</span>' : fmtDate(r.start)) + '</td><td>' + (r.returnCount ? '<b>' + r.returnCount + '</b> <span class="muted">' + esc(rets) + (r.year ? ' (' + r.year + ')' : '') + '</span>' : '–') + '</td><td>' + (r.planning.length ? esc(r.planning.join(', ')) : '–') + '</td><td class="n">' + (r.fee ? money(r.fee) : '–') + '</td><td><span class="sw" style="background:' + SZC[r.size] + '"></span>' + esc(r.size) + '</td><td>' + esc(r.manager || '–') + '</td><td>' + esc(r.referral || '–') + '</td></tr>';
+      return '<tr><td><b>' + esc(r.name) + '</b>' + (r.accounts.length > 1 ? '<div class="muted" style="font-size:12px">' + esc(r.accounts.filter(function (a) { return a !== r.name; }).join(', ')) + '</div>' : '') + (r.strategyOnly ? ' <span class="pill">Strategy only</span>' : '') + '<div>' + (r.sources || []).map(srcPill).join(' ') + '</div></td><td>' + (r.prospect ? '<span class="pill amber">Onboarding: ' + esc(r.onboarding[0] || '') + '</span>' : fmtDate(r.start)) + '</td><td>' + (r.returnCount ? '<b>' + r.returnCount + '</b> <span class="muted">' + esc(rets) + (r.year ? ' (' + r.year + ')' : '') + '</span>' : '–') + '</td><td>' + (r.planning.length ? esc(r.planning.join(', ')) : '–') + '</td><td class="n">' + (r.fee ? money(r.fee) : '–') + '</td><td><span class="sw" style="background:' + SZC[r.size] + '"></span>' + esc(r.size) + '</td><td>' + esc(r.manager || '–') + '</td><td>' + esc(r.referral || '–') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">No clients here.</div>';
     if (OWNER) h += '<details class="set" style="margin-top:14px"><summary>Goal and tax manager capacity</summary><div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><label style="font-size:12.5px">New clients a month<br><input id="cgoal" type="number" min="1" max="500" value="' + goal + '" style="width:90px;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px"></label></div>' +
       '<table style="margin-top:10px;max-width:520px"><thead><tr><th>Tax manager (as named in TaxDome)</th><th class="n">Capacity (clients)</th></tr></thead><tbody>' + C.managers.concat([{ name: '', capacity: null }]).map(function (m) { return '<tr><td><input data-mgr value="' + esc(m.name) + '" placeholder="Add a tax manager" style="width:100%;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px"></td><td class="n"><input data-cap type="number" min="0" value="' + (m.capacity || '') + '" style="width:90px;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px"></td></tr>'; }).join('') +
