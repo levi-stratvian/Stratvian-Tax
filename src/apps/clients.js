@@ -102,6 +102,14 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     const planTag = [...tags].some(t => /^planning: q/i.test(t));
     let planTypes = [...new Set(planJobs.map(x => planningType(x.pipeline)))];
     if (!planTypes.length && (planField || planTag)) planTypes = [String(planField || 'Planning')];
+    // Was planning sold? (a planning tag, a signed letter or recent invoice for planning). Is it set up? (a Quarterly Planning job or a "Planning: Q…" meeting tag)
+    const recent = nowMs - 450 * DAY;
+    const planSold = [];
+    [...tags].filter(t => /^(tax planning|tax plan)$/i.test(t)).forEach(t => planSold.push('TaxDome tag "' + t + '"'));
+    P.filter(p => ['signed', 'deposit_required'].includes(String(p.state)) && /planning|quarterly/i.test(p.name || '') && (ts(p.created_at) || 0) > recent).forEach(p => planSold.push('Signed letter "' + p.name + '"'));
+    B.filter(b => /planning|quarterly/i.test(b.description || '') && (ts(b.posted_at) || ts(b.created_at) || 0) > recent).slice(0, 1).forEach(b => planSold.push('Invoice "' + String(b.description).slice(0, 60) + '"'));
+    const planSetup = planJobs.length > 0 || planTag;
+    const planMeetings = [...tags].filter(t => /^planning: q/i.test(t));
 
     // Annual fee from the latest signed letter's invoices (a payment plan is annualized).
     let fee = 0;
@@ -138,6 +146,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       start: iso(start), startMonth: ym(start), prospect, onboarding: onboardingOpen.map(x => x.stage).filter(Boolean),
       year, returns, returnCount: latest.length, planning: planTypes, planningCount: planTypes.length ? 1 : 0,
       fee: Math.round(fee), size: sizeOf(fee), manager, team, referral,
+      planSold, planSetup, planMeetings, planField: planField || '', clientIds: g.slice(),
       strategyOnly: tags.has('Strategy Only'), lanes: ['Tax Compliance'], sources: ['TaxDome'], deals: [], tdFee: Math.round(fee), _plan: Math.round(planAnnual), _td12: Math.round(td12), laneStart: start ? { 'Tax Compliance': iso(start) } : {},
       _keys: [...new Set(cs.flatMap(c => nameKeys(c.company_name || c.account_name)))],
     });
@@ -151,10 +160,14 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     const dn = norm(d.company + ' ' + d.name);
     return rels.find(r => r._keys.some(k => k.length >= 8 && dn.includes(k))) || null;
   };
+  const hsPlanNoTd = [];
   for (const d of deals) {
     if (d.lost || !d.signed || !(d.sources || []).includes('HubSpot')) continue;
     const when = ts(d.signedAt) || ts(d.closed) || ts(d.created);
     let r = findRel(d);
+    const planDeal = /planning|quarterly/i.test((d.name || '') + ' ' + (d.pipeline || ''));
+    if (planDeal && r && r.planSold) r.planSold.push('HubSpot deal "' + d.name + '"');
+    if (planDeal && !r && d.lane === 'Tax Compliance') hsPlanNoTd.push({ name: d.company || d.name, deal: d.name, url: d.url, signedAt: d.signedAt, amount: d.amount, owner: d.owner });
     if (r && d.lane === 'Tax Compliance') {
       // The tax client tracker is TaxDome's; a HubSpot deal only fills in a fee TaxDome doesn't have yet.
       r.deals.push({ name: d.name, url: d.url, lane: d.lane, pipeline: d.pipeline, amount: d.amount, signedAt: d.signedAt, owner: d.owner });
@@ -213,12 +226,13 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   const planByType = {}; clientsNow.forEach(r => r.planning.forEach(p => { planByType[p] = (planByType[p] || 0) + 1; }));
   // Every tax manager the owners listed, plus anyone else holding the Account Manager role on a client.
   const listed = managers.map(m => m.name);
-  [...new Set(clientsNow.map(r => r.manager).filter(n => n && !listed.includes(n)))].sort().forEach(n => managers.push({ name: n, capacity: null }));
+  const taxClients = clientsNow.filter(r => r.sources.includes('TaxDome'));
+  [...new Set(taxClients.map(r => r.manager).filter(n => n && !listed.includes(n)))].sort().forEach(n => managers.push({ name: n, capacity: null }));
   const capacity = managers.map(m => {
-    const mine = clientsNow.filter(r => r.manager === m.name);
+    const mine = taxClients.filter(r => r.manager === m.name);
     return { name: m.name, capacity: m.capacity || null, relationships: mine.length, returns: sum(mine, r => r.returnCount), planning: mine.filter(r => r.planningCount).length, fees: sum(mine, r => r.fee), newThisYear: mine.filter(r => (r.start || '').slice(0, 4) === thisMonth.slice(0, 4)).length };
   });
-  const unassigned = clientsNow.filter(r => !r.manager);
+  const unassigned = taxClients.filter(r => !r.manager);
   if (unassigned.length) capacity.push({ name: 'No tax manager', capacity: null, relationships: unassigned.length, returns: sum(unassigned, r => r.returnCount), planning: unassigned.filter(r => r.planningCount).length, fees: sum(unassigned, r => r.fee), newThisYear: unassigned.filter(r => (r.start || '').slice(0, 4) === thisMonth.slice(0, 4)).length });
   const last12 = byMonth.reduce((s, b) => s + b.clients, 0);
 
@@ -230,6 +244,10 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       fees: sum(clientsNow, r => r.fee), avgFee: Math.round(sum(clientsNow, r => r.fee) / (clientsNow.filter(r => r.fee).length || 1)),
       newThisMonth: byMonth[byMonth.length - 1].clients, newLastMonth: byMonth[byMonth.length - 2].clients, avg12: Math.round(last12 / 12 * 10) / 10,
       inOnboarding: Object.values(onbStages).reduce((s, x) => s + x.count, 0), returnsByType, planByType,
+    },
+    planningGaps: {
+      notSetUp: clientsNow.filter(r => r.planSold && r.planSold.length && !r.planSetup).map(r => ({ name: r.name, accounts: r.accounts, manager: r.manager, why: [...new Set(r.planSold)], planField: r.planField, fee: r.fee })),
+      notInTaxDome: tdIn && !tdIn.error ? hsPlanNoTd : [],
     },
     byMonth, onboardingStages: Object.values(onbStages).sort((a, b) => a.order - b.order), capacity,
     relationships: rels.sort((a, b) => (b.start || '9999').localeCompare(a.start || '9999')),

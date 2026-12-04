@@ -148,3 +148,28 @@ test('clients: HubSpot invoices for the same client add to its annual fee', () =
   assert.strictEqual(lee.fee, 4500); assert.strictEqual(lee.size, '$3k–5k');
   assert.deepStrictEqual(lee.sources, ['TaxDome', 'HubSpot']);
 });
+
+test('planning gaps: planning sold (HubSpot deal, tag, letter or invoice) but no Quarterly Planning job or meeting tag', () => {
+  const td = JSON.parse(JSON.stringify(TD));
+  td.tags.push({ id: 30, name: 'Tax Planning' }, { id: 31, name: 'Planning: Q1 Jan' });
+  td.clientsAll.find(c => c.id === 3).tag_ids.push(30); // Lee: tagged Tax Planning, nothing set up
+  const deals = [
+    { id: 'p1', name: '2027 Tax Planning & 2026 Tax Return Preparation - Pat Smith', company: '', lane: 'Tax Compliance', pipeline: 'Tax Compliance - New Engagement', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-12-01', amount: 6000 },
+    { id: 'p2', name: '2027 Tax Planning & 2026 Tax Return Preparation - Zed Unknown', company: '', lane: 'Tax Compliance', pipeline: 'Tax Compliance - New Engagement', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-12-01', amount: 5000 },
+  ];
+  const c = buildClients(td, { now: NOW, deals });
+  const names = c.planningGaps.notSetUp.map(g => g.name);
+  assert.ok(names.includes('Lee, Sam'));
+  assert.ok(!names.includes('Smith, Pat')); // Smith has a Quarterly Planning job
+  assert.deepStrictEqual(c.planningGaps.notInTaxDome.map(g => g.deal), [deals[1].name]);
+  // Setting up the meeting tag clears it.
+  td.clientsAll.find(c => c.id === 3).tag_ids.push(31);
+  assert.ok(!buildClients(td, { now: NOW, deals }).planningGaps.notSetUp.some(g => g.name === 'Lee, Sam'));
+});
+
+test('capacity counts TaxDome clients only', () => {
+  const deals = [{ id: 's9', name: 'Big strategy', company: 'Strategy Only Co', lane: 'Tax Strategy', pipeline: 'Cost Segregation', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-11-01', amount: 20000 }];
+  const c = buildClients(TD, { now: NOW, deals });
+  assert.ok(c.relationships.some(r => r.name === 'Strategy Only Co'));
+  assert.ok(!c.capacity.some(m => m.name === 'No tax manager'));
+});
