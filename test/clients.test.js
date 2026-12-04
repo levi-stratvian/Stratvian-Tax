@@ -173,3 +173,21 @@ test('capacity counts TaxDome clients only', () => {
   assert.ok(c.relationships.some(r => r.name === 'Strategy Only Co'));
   assert.ok(!c.capacity.some(m => m.name === 'No tax manager'));
 });
+
+test('matching: HubSpot names match TaxDome names word for word; Finalized onboarding is not "in onboarding"', () => {
+  const td = JSON.parse(JSON.stringify(TD));
+  td.clientsAll.push({ id: 7, account_name: 'Yeck, Tyson & Holly', account_type: 'individual', tag_ids: [] }, { id: 8, account_name: 'Hussell, John & Alyson Kil', account_type: 'individual', tag_ids: [] });
+  td.links.push({ client_id: 7, contact_id: 107 }, { client_id: 8, contact_id: 108 });
+  td.jobs.push({ id: 70, client_id: 7, name: '2026 - Yeck', pipeline_stage_id: 1, created_at: '2026-11-17T00:00:00Z' }, { id: 80, client_id: 8, name: '2026 - Hussell', pipeline_stage_id: 1, created_at: '2026-11-03T00:00:00Z' });
+  td.stages.push({ id: 9, title: 'Finalized', pipeline: 'Onboarding', order: 9 });
+  td.jobs.push({ id: 90, client_id: 3, name: 'Onboarding', pipeline_stage_id: 9, created_at: '2026-11-01T00:00:00Z' });
+  const deals = [
+    { id: 'y', name: '2027 Tax Planning & 2026 Tax Return Preparation - Yeck, Tyson', company: '', lane: 'Tax Compliance', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-11-13', amount: 3500 },
+    { id: 'k', name: '2027 Tax Planning & 2026 Tax Return Preparation - Alyson Kil & John Hussell', company: '', lane: 'Tax Compliance', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-10-14', amount: 3000 },
+  ];
+  const c = buildClients(td, { now: NOW, deals });
+  assert.strictEqual(c.relationships.find(r => r.name === 'Yeck, Tyson & Holly').fee, 3500);
+  assert.strictEqual(c.relationships.find(r => r.name === 'Hussell, John & Alyson Kil').fee, 3000);
+  assert.ok(!c.onboardingStages.some(s => s.stage === 'Finalized'));
+  assert.strictEqual(c.totals.inOnboarding, 1);
+});

@@ -29,6 +29,7 @@ function returnType(pipeline) {
 }
 const planningType = pipeline => { const m = /^Quarterly Planning\s*-\s*(.+)$/i.exec(String(pipeline || '')); return m ? m[1].trim() : null; };
 const isOnboarding = pipeline => /^onboarding$/i.test(String(pipeline || '').trim());
+const doneStage = stage => /finali[sz]ed|complete/i.test(String(stage || ''));
 
 /** Group client ids that share a contact (union-find). */
 function groupClients(clientIds, links) {
@@ -86,7 +87,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     const sigAt = p => { const t = (p.signatures || []).map(x => ts(x.signed_at)).filter(Boolean); return t.length ? Math.max(...t) : ts(p.updated_at) || ts(p.created_at); };
     const starts = [...signed.map(sigAt), ...B.map(b => ts(b.posted_at) || ts(b.created_at)), ...retJobs.map(x => x.created)].filter(Boolean);
     const start = starts.length ? Math.min(...starts) : null;
-    const onboardingOpen = jobInfo.filter(x => isOnboarding(x.pipeline) && !x.done);
+    const onboardingOpen = jobInfo.filter(x => isOnboarding(x.pipeline) && !x.done && !doneStage(x.stage));
     const prospect = !start;
     if (prospect && !onboardingOpen.length) continue; // neither a client nor being onboarded
 
@@ -155,8 +156,20 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   // HubSpot: signed deals join the TaxDome relationship for the same client (by name), or become their own.
   const keyIndex = {};
   rels.forEach(r => r._keys.forEach(k => { if (!keyIndex[k]) keyIndex[k] = r; }));
+  // Word match: every name word of the deal's client ("Yeck, Tyson") is in the relationship's names ("Yeck, Tyson & Holly").
+  const words = s => new Set(norm(s).split(' ').filter(w => w.length >= 2 && !/^\d+$/.test(w)));
+  const relWords = rels.map(r => ({ r, w: new Set(r.accounts.flatMap(a => [...words(a)])) }));
+  const byWords = name => {
+    const w = [...words(name)];
+    if (w.length < 2) return null;
+    const hits = relWords.filter(x => w.every(t => x.w.has(t)));
+    return hits.length === 1 ? hits[0].r : null;
+  };
+  const clientPart = n => { const i = String(n || '').lastIndexOf(' - '); return i >= 0 ? String(n).slice(i + 3) : ''; };
   const findRel = d => {
-    for (const k of [...nameKeys(d.company), ...nameKeys(d.name)]) if (keyIndex[k]) return keyIndex[k];
+    for (const k of [...nameKeys(d.company), ...nameKeys(d.name), ...nameKeys(clientPart(d.name))]) if (keyIndex[k]) return keyIndex[k];
+    const w = byWords(d.company) || byWords(clientPart(d.name));
+    if (w) return w;
     const dn = norm(d.company + ' ' + d.name);
     return rels.find(r => r._keys.some(k => k.length >= 8 && dn.includes(k))) || null;
   };
@@ -218,7 +231,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   const onbJobs = (td.jobs || []).filter(j => isOnboarding((stageInfo[String(j.pipeline_stage_id)] || {}).pipeline));
   byMonth.forEach(b => { b.started = onbJobs.filter(j => ym(ts(j.created_at)) === b.month).length; });
   const onbStages = {};
-  onbJobs.filter(j => !j.completed_at).forEach(j => { const s = (stageInfo[String(j.pipeline_stage_id)] || {}); const k = s.title || 'Unknown'; (onbStages[k] = onbStages[k] || { stage: k, order: s.order || 0, count: 0 }).count++; });
+  onbJobs.filter(j => !j.completed_at && !doneStage((stageInfo[String(j.pipeline_stage_id)] || {}).title)).forEach(j => { const s = (stageInfo[String(j.pipeline_stage_id)] || {}); const k = s.title || 'Unknown'; (onbStages[k] = onbStages[k] || { stage: k, order: s.order || 0, count: 0 }).count++; });
 
   const thisMonth = months[months.length - 1];
   const sum = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0);
