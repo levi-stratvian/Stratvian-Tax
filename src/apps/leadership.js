@@ -339,7 +339,7 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     for (let k = 1; k < list.length; k++) gaps.push(Math.max(1, Math.round(((list[k]._issued || 0) - (list[k - 1]._issued || 0)) / (30.44 * DAY))));
     gaps.sort((a, b) => a - b);
     const single = !gaps.length;
-    const every = single ? 3 : gaps[Math.floor(gaps.length / 2)];
+    const every = single ? (num(list[0].billed) * 4 < 3000 ? 1 : 3) : gaps[Math.floor(gaps.length / 2)];
     const first = list[0]._issued, last = list[list.length - 1];
     if (!first || !last._issued) continue;
     const end = addMonths(first, 12);
@@ -347,7 +347,7 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     if (next < today - 20 * DAY) continue; // the plan stopped: its next installment never came
     if (single) estimated++;
     while (next < end && next < horizon) {
-      proj.push({ kind: 'plan', when: iso(Math.max(next, today) + payDays * DAY), amount: last.billed, source: 'TaxDome', lane: laneOfInv(last), pipeline: pipeOfInv(last), owner: last._row ? last._row.owner : '', sources: last._row ? last._row.sources : ['TaxDome'], client: last.company || '', label: 'Installment' + (single ? ' (estimated every 3 months)' : ' (every ' + (every === 1 ? 'month' : every + ' months') + ')'), estimated: single });
+      proj.push({ kind: 'plan', when: iso(Math.max(next, today) + payDays * DAY), amount: last.billed, source: 'TaxDome', lane: laneOfInv(last), pipeline: pipeOfInv(last), owner: last._row ? last._row.owner : '', sources: last._row ? last._row.sources : ['TaxDome'], client: last.company || '', label: 'Installment' + (single ? ' (estimated every ' + (every === 1 ? 'month' : '3 months') + ')' : ' (every ' + (every === 1 ? 'month' : every + ' months') + ')'), estimated: single });
       next = addMonths(next, every);
     }
   }
@@ -426,12 +426,14 @@ async function fetchTaxDome(td) {
       td.all('/tags', {}, 5, 3600).catch(() => []),
     ]);
     const activeIds = clientsAll.filter(c => !c.archived_at).map(c => String(c.id));
-    const assignments = [];
+    // Who holds which role on each client (Account Manager is the tax manager; Planning marks planning clients).
+    const roles = await td.all('/account_roles', {}, 2, 3600).catch(() => []);
+    const roleAssignments = [];
     for (let i = 0; i < activeIds.length; i += 100) {
-      const part = await td.all('/client_assignments', { filter: { client_id: { in: activeIds.slice(i, i + 100) } } }, 10, TTL).catch(() => []);
-      for (const a of part) assignments.push(a);
+      const part = await td.all('/account_role_assignments', { filter: { client_id: { in: activeIds.slice(i, i + 100) } } }, 10, TTL).catch(() => []);
+      for (const a of part) roleAssignments.push(a);
     }
-    return { proposals, bills, overdueIds: overdue.map(b => b.id), clients, members, clientsAll, links, jobs, stages, tags, assignments };
+    return { proposals, bills, overdueIds: overdue.map(b => b.id), clients, members, clientsAll, links, jobs, stages, tags, roles, roleAssignments };
   } catch (e) {
     return { error: 'TaxDome: ' + (e && e.message ? e.message : 'couldn\'t read proposals and invoices') };
   }

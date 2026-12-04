@@ -65,9 +65,13 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
 
   // Index everything by client.
   const by = (list, key) => { const m = {}; for (const x of list || []) { const k = String(x[key] || ''); (m[k] = m[k] || []).push(x); } return m; };
-  const props = by(td.proposals, 'client_id'), bills = by(td.bills, 'client_id'), jobs = by(td.jobs, 'client_id'), assign = by(td.assignments, 'client_id');
-  const managers = (S.managers && S.managers.length ? S.managers : (td.members || []).filter(m => /^(aman|dan|dugan|levi)\b/i.test(m.name || '')).map(m => ({ name: m.name, capacity: null })));
-  const mgrNames = managers.map(m => m.name);
+  const props = by(td.proposals, 'client_id'), bills = by(td.bills, 'client_id'), jobs = by(td.jobs, 'client_id'), roleBy = by(td.roleAssignments, 'client_id');
+  const roleName = {}; for (const r of td.roles || []) roleName[String(r.id)] = String(r.name || '');
+  const isRole = (a, re) => re.test(roleName[String(a.account_role_id)] || '');
+  const who = a => memberName[(a.actor_type || 'Employee') + ':' + a.actor_id] || '';
+  // Tax managers: everyone holding the Account Manager role on a client (owners can set the list and capacities).
+  const amNames = [...new Set((td.roleAssignments || []).filter(a => isRole(a, /^account manager$/i)).map(who).filter(Boolean))].sort();
+  const managers = S.managers && S.managers.length ? S.managers : amNames.map(n => ({ name: n, capacity: null }));
 
   const rels = [];
   for (const g of groups) {
@@ -93,11 +97,11 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
     const returns = {}; latest.forEach(x => { const t = returnType(x.pipeline); returns[t] = (returns[t] || 0) + 1; });
     const planJobs = jobInfo.filter(x => planningType(x.pipeline) && x.created > nowMs - 400 * DAY);
     const planField = cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.planningTypeFieldId || 119414)) || {}).value).filter(Boolean)[0];
-    const planTag = [...tags].some(t => /^(tax planning|tax plan|planning: )/i.test(t));
-    const planBilled = P.some(p => /planning/i.test(p.name || '')) || B.some(b => /planning/i.test(b.description || '') && (ts(b.posted_at) || 0) > nowMs - 400 * DAY);
+    const R = g.flatMap(id => roleBy[id] || []);
+    const planRole = R.some(a => isRole(a, /^planning$/i));
+    const planTag = [...tags].some(t => /^(tax planning|planning: q)/i.test(t));
     let planTypes = [...new Set(planJobs.map(x => planningType(x.pipeline)))];
-    if (!planTypes.length && planField) planTypes = [String(planField)];
-    if (!planTypes.length && (planTag || planBilled)) planTypes = ['Planning'];
+    if (!planTypes.length && (planRole || planField || planTag)) planTypes = [String(planField || 'Planning')];
 
     // Annual fee from the latest signed letter's invoices (a payment plan is annualized).
     let fee = 0;
@@ -111,17 +115,21 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
         list.sort((a, b) => (ts(a.posted_at) || 0) - (ts(b.posted_at) || 0));
         const gaps = []; for (let k = 1; k < list.length; k++) gaps.push(Math.max(1, Math.round(((ts(list[k].posted_at) || 0) - (ts(list[k - 1].posted_at) || 0)) / (30.44 * DAY))));
         gaps.sort((a, b) => a - b);
-        const every = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 3;
-        planned += num(list[list.length - 1].amount) * Math.max(1, Math.round(12 / every));
+        const inst = num(list[list.length - 1].amount);
+        const every = gaps.length ? gaps[Math.floor(gaps.length / 2)] : (inst * 4 < 3000 ? 1 : 3);
+        planned += inst * Math.max(1, Math.round(12 / every));
       }
       const oneOff = mine.filter(b => !b.recurring_invoice_id).reduce((s, b) => s + num(b.amount), 0);
       fee = planned + oneOff;
     }
-    if (!fee) fee = B.filter(b => (ts(b.posted_at) || 0) > nowMs - 365 * DAY).reduce((s, b) => s + num(b.amount), 0);
+    fee = Math.max(fee, B.filter(b => (ts(b.posted_at) || 0) > nowMs - 365 * DAY).reduce((s, b) => s + num(b.amount), 0));
 
     const primary = cs.slice().sort((a, b) => (a.account_type === 'individual' ? -1 : 1) - (b.account_type === 'individual' ? -1 : 1))[0];
-    const team = [...new Set(g.flatMap(id => (assign[id] || []).map(a => memberName[(a.actor_type || 'Employee') + ':' + a.actor_id]).filter(Boolean)))];
-    const manager = team.find(n => mgrNames.includes(n)) || '';
+    const ams = R.filter(a => isRole(a, /^account manager$/i));
+    const onPrimary = ams.filter(a => String(a.client_id) === String(primary.id)).map(who).filter(Boolean);
+    const counts = {}; ams.map(who).filter(Boolean).forEach(n => { counts[n] = (counts[n] || 0) + 1; });
+    const manager = onPrimary[0] || Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || '';
+    const team = [...new Set(R.map(who).filter(Boolean))];
     const referral = [...tags].filter(t => /referral/i.test(t)).map(t => t.replace(/\s*-?\s*Referral\s*-?\s*/i, ' ').trim()).concat(cs.map(c => ((c.custom_fields || []).find(f => String(f.id) === String(td.referralFieldId || 110772)) || {}).value).filter(Boolean))[0] || '';
     rels.push({
       id: g.slice().sort()[0], name: (primary.company_name || primary.account_name || 'Client'), accounts: cs.map(c => c.company_name || c.account_name).filter(Boolean),
@@ -145,6 +153,13 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
     if (d.lost || !d.signed || !(d.sources || []).includes('HubSpot')) continue;
     const when = ts(d.signedAt) || ts(d.closed) || ts(d.created);
     let r = findRel(d);
+    if (r && d.lane === 'Tax Compliance') {
+      // The tax client tracker is TaxDome's; a HubSpot deal only fills in a fee TaxDome doesn't have yet.
+      r.deals.push({ name: d.name, url: d.url, lane: d.lane, pipeline: d.pipeline, amount: d.amount, signedAt: d.signedAt, owner: d.owner });
+      if (!r.tdFee && d.amount) { r.tdFee = d.amount; r.fee = Math.max(r.fee, d.amount); r.size = sizeOf(r.fee); }
+      continue;
+    }
+    if (!r && d.lane === 'Tax Compliance' && tdIn && !tdIn.error) continue;
     if (!r) {
       const name = d.company || d.name;
       r = { id: 'hs-' + d.id, name, accounts: d.company ? [d.company] : [], start: null, startMonth: null, prospect: false, onboarding: [], year: null, returns: {}, returnCount: 0,
@@ -180,6 +195,9 @@ function buildClients(tdIn, { now, settings, deals = [] } = {}) {
   const sum = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0);
   const returnsByType = {}; clientsNow.forEach(r => Object.entries(r.returns).forEach(([k, v]) => { returnsByType[k] = (returnsByType[k] || 0) + v; }));
   const planByType = {}; clientsNow.forEach(r => r.planning.forEach(p => { planByType[p] = (planByType[p] || 0) + 1; }));
+  // Every tax manager the owners listed, plus anyone else holding the Account Manager role on a client.
+  const listed = managers.map(m => m.name);
+  [...new Set(clientsNow.map(r => r.manager).filter(n => n && !listed.includes(n)))].sort().forEach(n => managers.push({ name: n, capacity: null }));
   const capacity = managers.map(m => {
     const mine = clientsNow.filter(r => r.manager === m.name);
     return { name: m.name, capacity: m.capacity || null, relationships: mine.length, returns: sum(mine, r => r.returnCount), planning: mine.filter(r => r.planningCount).length, fees: sum(mine, r => r.fee), newThisYear: mine.filter(r => (r.start || '').slice(0, 4) === thisMonth.slice(0, 4)).length };

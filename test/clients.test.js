@@ -50,7 +50,11 @@ const TD = {
     { id: 8, client_id: 5, name: 'Onboarding', pipeline_stage_id: 6, created_at: '2026-12-01T00:00:00Z' },
     { id: 9, client_id: 1, name: 'Onboarding', pipeline_stage_id: 5, created_at: '2026-11-20T00:00:00Z', completed_at: '2026-12-02T00:00:00Z' },
   ],
-  assignments: [{ client_id: 1, actor_type: 'Employee', actor_id: 1 }, { client_id: 1, actor_type: 'Employee', actor_id: 3 }, { client_id: 3, actor_type: 'Employee', actor_id: 2 }],
+  roles: [{ id: 10505, name: 'Account Manager' }, { id: 10506, name: 'Planning' }, { id: 14491, name: 'Admin' }],
+  roleAssignments: [
+    { client_id: 1, account_role_id: 10505, actor_type: 'Employee', actor_id: 1 }, { client_id: 1, account_role_id: 14491, actor_type: 'Employee', actor_id: 3 },
+    { client_id: 3, account_role_id: 10505, actor_type: 'Employee', actor_id: 2 }, { client_id: 2, account_role_id: 14491, actor_type: 'Employee', actor_id: 2 },
+  ],
 };
 
 test('relationships: accounts sharing a contact are one relationship', () => {
@@ -92,7 +96,9 @@ test('clients: new this month, size, returns, planning, tax manager and onboardi
 test('clients: owners\' goal and capacity settings apply', () => {
   const c = buildClients(TD, { now: NOW, settings: { goal: 25, managers: [{ name: 'Aman Amani', capacity: 60 }] } });
   assert.strictEqual(c.goal, 25); assert.strictEqual(c.byMonth[0].goal, 25);
-  assert.deepStrictEqual(c.capacity.map(x => x.name), ['Aman Amani', 'No tax manager']);
+  assert.deepStrictEqual(c.capacity.map(x => x.name), ['Aman Amani', 'Dugan Sanders']);
+  // Without settings, the tax managers are whoever holds the Account Manager role.
+  assert.deepStrictEqual(buildClients(TD, { now: NOW }).managers.map(m => m.name), ['Aman Amani', 'Dugan Sanders']);
   assert.strictEqual(c.capacity[0].capacity, 60);
 });
 
@@ -108,16 +114,21 @@ test('clients: HubSpot deals join the matching TaxDome relationship or become ne
   assert.deepStrictEqual(smith.sources, ['TaxDome', 'HubSpot']);
   assert.strictEqual(smith.laneStart['Tax Strategy'], '2026-11-10');
   assert.strictEqual(smith.tdFee, 7200);
-  const ng = c.relationships.find(r => r.name === 'Ng Family');
-  assert.deepStrictEqual([ng.startMonth, ng.fee, ng.size, ng.lanes[0]], ['2026-12', 4000, '$3k–5k', 'Tax Compliance']);
+  // Tax Compliance clients come from TaxDome: a HubSpot-only tax deal doesn't add a client.
+  assert.ok(!c.relationships.some(r => r.name === 'Ng Family'));
   assert.ok(!c.relationships.some(r => r.name === 'Nobody'));
   // HubSpot alone is enough to build the tracker.
   const h = buildClients(null, { now: NOW, deals });
   assert.strictEqual(h.connected, true); assert.strictEqual(h.taxdome, false);
   assert.strictEqual(h.relationships.length, 2);
+  const ng = h.relationships.find(r => r.name === 'Ng Family');
+  assert.deepStrictEqual([ng.startMonth, ng.fee, ng.size, ng.lanes[0]], ['2026-12', 4000, '$3k–5k', 'Tax Compliance']);
 });
 
-test('clients: planning comes from tags, the Planning Client Type field or planning invoices when there is no planning job', () => {
+test('clients: planning comes from the Planning role, tags or the Planning Client Type field when there is no planning job', () => {
+  const t2 = JSON.parse(JSON.stringify(TD));
+  t2.roleAssignments.push({ client_id: 3, account_role_id: 10506, actor_type: 'Employee', actor_id: 3 });
+  assert.deepStrictEqual(buildClients(t2, { now: NOW }).relationships.find(r => r.name === 'Lee, Sam').planning, ['Planning']);
   const td = JSON.parse(JSON.stringify(TD));
   td.tags.push({ id: 20, name: 'Planning: Q1 Jan' });
   td.clientsAll.find(c => c.id === 3).tag_ids.push(20);
