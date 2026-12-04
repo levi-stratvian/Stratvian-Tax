@@ -135,6 +135,8 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     const td12 = B.filter(b => (ts(b.posted_at) || 0) > nowMs - 365 * DAY).reduce((s, b) => s + num(b.amount), 0);
     fee = Math.max(fee, td12);
 
+    // Entities named on the client's return jobs ("2026 - Petrichor Constructors, LLC") also identify it.
+    const jobNames = [...new Set(retJobs.map(x => String(x.j.name || '').replace(/^\d{4}\s*-\s*/, '').trim()).filter(n => n && n.length >= 4))];
     const primary = cs.slice().sort((a, b) => (a.account_type === 'individual' ? -1 : 1) - (b.account_type === 'individual' ? -1 : 1))[0];
     const ams = R.filter(a => isRole(a, /^account manager$/i));
     const onPrimary = ams.filter(a => String(a.client_id) === String(primary.id)).map(who).filter(Boolean);
@@ -149,7 +151,8 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       fee: Math.round(fee), size: sizeOf(fee), manager, team, referral,
       planSold, planSetup, planMeetings, planField: planField || '', clientIds: g.slice(),
       strategyOnly: tags.has('Strategy Only'), lanes: ['Tax Compliance'], sources: ['TaxDome'], deals: [], tdFee: Math.round(fee), _plan: Math.round(planAnnual), _td12: Math.round(td12), laneStart: start ? { 'Tax Compliance': iso(start) } : {},
-      _keys: [...new Set(cs.flatMap(c => nameKeys(c.company_name || c.account_name)))],
+      _keys: [...new Set([...cs.flatMap(c => nameKeys(c.company_name || c.account_name)), ...jobNames.flatMap(nameKeys)])],
+      _jobNames: jobNames,
     });
   }
 
@@ -158,7 +161,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
   rels.forEach(r => r._keys.forEach(k => { if (!keyIndex[k]) keyIndex[k] = r; }));
   // Word match: every name word of the deal's client ("Yeck, Tyson") is in the relationship's names ("Yeck, Tyson & Holly").
   const words = s => new Set(norm(s).split(' ').filter(w => w.length >= 2 && !/^\d+$/.test(w)));
-  const relWords = rels.map(r => ({ r, w: new Set(r.accounts.flatMap(a => [...words(a)])) }));
+  const relWords = rels.map(r => ({ r, w: new Set([...r.accounts, ...(r._jobNames || [])].flatMap(a => [...words(a)])) }));
   const byWords = name => {
     const w = [...words(name)];
     if (w.length < 2) return null;
@@ -185,6 +188,9 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       // The tax client tracker is TaxDome's; a HubSpot deal only fills in a fee TaxDome doesn't have yet.
       r.deals.push({ name: d.name, url: d.url, lane: d.lane, pipeline: d.pipeline, amount: d.amount, signedAt: d.signedAt, owner: d.owner });
       if (!r.tdFee && d.amount) { r.tdFee = d.amount; r.fee = Math.max(r.fee, d.amount); r.size = sizeOf(r.fee); }
+      // A signed HubSpot letter is when they became a client, if it came first.
+      const signedOn = ts(d.signedAt);
+      if (signedOn && (!ts(r.start) || signedOn < ts(r.start))) { r.start = iso(signedOn); r.startMonth = ym(signedOn); r.prospect = false; r.laneStart['Tax Compliance'] = iso(signedOn); }
       continue;
     }
     if (!r && d.lane === 'Tax Compliance' && tdIn && !tdIn.error) continue;
@@ -214,7 +220,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       r.tdFee = f; r.fee = f; r.size = sizeOf(f);
       if (!r.sources.includes('HubSpot')) r.sources.push('HubSpot');
     }
-    delete r._keys; delete r._plan; delete r._td12; delete r._hs12;
+    delete r._keys; delete r._jobNames; delete r._plan; delete r._td12; delete r._hs12;
   });
 
   const clientsNow = rels.filter(r => !r.prospect);

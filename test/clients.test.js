@@ -191,3 +191,14 @@ test('matching: HubSpot names match TaxDome names word for word; Finalized onboa
   assert.ok(!c.onboardingStages.some(s => s.stage === 'Finalized'));
   assert.strictEqual(c.totals.inOnboarding, 1);
 });
+
+test('matching: a HubSpot deal under a business name finds the client whose return jobs name that business', () => {
+  const td = JSON.parse(JSON.stringify(TD));
+  td.clientsAll.push({ id: 9, account_name: 'Timmins, Mitch & Katie', account_type: 'individual', tag_ids: [] });
+  td.links.push({ client_id: 9, contact_id: 109 });
+  td.jobs.push({ id: 91, client_id: 9, name: '2026 - Timmins, Mitch & Katie', pipeline_stage_id: 1, created_at: '2026-11-03T00:00:00Z' }, { id: 92, client_id: 9, name: '2026 - Petrichor Constructors, LLC', pipeline_stage_id: 2, created_at: '2026-11-03T00:00:00Z' });
+  const deals = [{ id: 'pc', name: '2027 Tax Planning & 2026 Tax Return Preparation - Petrichor Constructors, LLC', company: '', lane: 'Tax Compliance', signed: true, lost: false, sources: ['HubSpot'], signedAt: '2026-10-23', amount: 7000 }];
+  const t = buildClients(td, { now: NOW, deals }).relationships.find(r => r.name === 'Timmins, Mitch & Katie');
+  assert.strictEqual(t.fee, 7000);
+  assert.strictEqual(t.start, '2026-10-23');
+});
