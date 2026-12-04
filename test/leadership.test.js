@@ -157,3 +157,69 @@ test('admin > HubSpot: shows what the key can read; not connected says so', asyn
   as('prep@stratvian.com', 'Preparer');
   assert.strictEqual((await get(base, '/api/admin/hubspot')).status, 403);
 });
+
+/* ---------- TaxDome proposals and invoices ---------- */
+const TD = {
+  clients: [{ id: 50, account_name: 'Acme LLC' }, { id: 51, account_name: 'Porter Estate' }, { id: 52, account_name: 'Quinn Family' }],
+  members: [{ type: 'Employee', id: '38101', name: 'Diana Guyvan' }],
+  proposals: [
+    // Same client as HubSpot deal 3 (Acme): folded into it, not counted twice.
+    { id: 900, client_id: 50, name: '2026 Engagement Letter', state: 'signed', created_at: '2026-10-04T10:00:00Z', signatures: [{ signed_at: '2026-10-06T10:00:00Z' }], assignee_id: 38101, assignee_type: 'Employee' },
+    { id: 901, client_id: 51, name: '2026 Engagement Letter - Estate', state: 'signed', created_at: '2026-09-30T20:48:31Z', signatures: [{ signed_at: '2026-10-07T15:35:27Z' }], assignee_id: 38101, assignee_type: 'Employee' },
+    { id: 902, client_id: 52, name: '2026 Engagement Letter', state: 'created', created_at: '2026-11-20T10:00:00Z', signatures: [], assignee_id: 38101, assignee_type: 'Employee' },
+    { id: 903, client_id: 52, name: 'Draft letter', state: 'draft', created_at: '2026-11-25T10:00:00Z', signatures: [] },
+  ],
+  bills: [
+    { id: 7001, client_id: 51, invoice_number: '1535', amount: 2500, paid_amount: 2500, unpaid_amount: 0, status: 'paid', created_at: '2026-09-30T20:48:31Z', posted_at: '2026-10-07T11:35:28Z', paid_at: '2026-10-07T11:35:34Z' },
+    { id: 7002, client_id: 50, invoice_number: '1540', amount: 400, paid_amount: 0, unpaid_amount: 400, status: 'posted', created_at: '2026-10-05T10:00:00Z', posted_at: '2026-10-05T10:00:00Z' },
+    { id: 7003, client_id: 77, invoice_number: '1000', amount: 150, paid_amount: 0, unpaid_amount: 150, status: 'posted', created_at: '2026-11-30T10:00:00Z', posted_at: '2026-11-30T10:00:00Z' },
+  ],
+  overdueIds: [7002],
+};
+
+test('build with TaxDome: proposals become engagements, invoices count, a matching HubSpot deal absorbs its proposal', () => {
+  const b = build(Object.assign({ now: NOW, td: TD }, DATA));
+  const r = Object.fromEntries(b.deals.map(x => [x.id, x]));
+  // Acme: HubSpot deal 3 picks up the TaxDome proposal and its unpaid invoice.
+  assert.deepStrictEqual(r['3'].sources, ['HubSpot', 'TaxDome']);
+  assert.strictEqual(r['3'].balance, 1400);
+  assert.ok(!r['td-900']);
+  // Porter estate: TaxDome only, signed and paid.
+  assert.strictEqual(r['td-901'].status, 'Paid'); assert.strictEqual(r['td-901'].owner, 'Diana Guyvan'); assert.strictEqual(r['td-901'].amount, 2500);
+  assert.strictEqual(r['td-901'].pipeline, 'TaxDome engagement letters');
+  // Quinn: sent, waiting; the draft is not sent.
+  assert.strictEqual(r['td-902'].status, 'Awaiting signature');
+  assert.strictEqual(r['td-903'].status, 'Not sent');
+  assert.strictEqual(b.sources.taxdome.proposals, 4); assert.strictEqual(b.sources.taxdome.merged, 1); assert.strictEqual(b.sources.taxdome.invoices, 3);
+  // Open: HubSpot i3 1000 + loose i9 300 + TaxDome 7002 400 + loose 7003 150.
+  assert.strictEqual(b.totals.openBalance, 1850); assert.strictEqual(b.totals.openInvoices, 4);
+  assert.strictEqual(b.totals.overdueBalance, 1400);
+  assert.strictEqual(b.totals.collectedYtd, 3300);
+  assert.ok(b.openInvoices.some(i => i.source === 'TaxDome' && i.number === '#1000' && i.deal === ''));
+});
+
+test('build: a TaxDome read failure is reported, HubSpot still shows', () => {
+  const b = build(Object.assign({ now: NOW, td: { error: 'TaxDome: not allowed' } }, DATA));
+  assert.strictEqual(b.sources.taxdome.error, 'TaxDome: not allowed');
+  assert.strictEqual(b.totals.deals, 7);
+});
+
+test('leadership route: TaxDome alone is enough, and it only reads', async () => {
+  const seen = [];
+  const td = {
+    configured: true,
+    all: async (path, input) => { seen.push(path); return path === '/proposals' ? TD.proposals : path === '/bills' ? TD.bills.filter(b => TD.overdueIds.includes(b.id)) : []; },
+    get: async (path, input) => { seen.push(path); return path === '/bills' ? { data: TD.bills, meta: {} } : path === '/clients' ? { data: TD.clients } : { data: [] }; },
+    members: async () => TD.members,
+  };
+  const wp = { store: memoryStore(), callClaude: async () => ({ text: '' }), takeSlot: async () => true };
+  const srv = createApp({ clock: () => NOW, hubspot: makeHubSpot({ env: {} }), taxdome: td, workpapers: wp }).listen(0);
+  try {
+    as('owner@stratvian.com', 'Owner');
+    const r = await get('http://127.0.0.1:' + srv.address().port, '/api/leadership/engagements');
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.hubspot, false); assert.strictEqual(r.body.taxdome, true);
+    assert.strictEqual(r.body.deals.length, 4);
+    assert.ok(seen.every(p => ['/proposals', '/bills', '/clients'].includes(p)));
+  } finally { srv.closeAllConnections && srv.closeAllConnections(); srv.close(); }
+});

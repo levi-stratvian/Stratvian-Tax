@@ -82,8 +82,29 @@ function quoteView(q) {
     expired: !!(ts(p.hs_expiration_date) && ts(p.hs_expiration_date) < Date.now() && !signed) };
 }
 
-/** Pure: HubSpot records in, the Leadership tracker out. */
-function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners = [], companies = [], now, recordUrl } = {}) {
+/* ---------- TaxDome: proposals (engagement letters) and invoices ---------- */
+const TD_OPEN = new Set(['posted', 'partially_paid', 'awaited', 'processing_deprecated']);
+function tdBillView(b, nowMs, overdueIds) {
+  const status = String(b.status || '').toLowerCase();
+  const billed = num(b.amount), paid = num(b.paid_amount);
+  const open = TD_OPEN.has(status) && num(b.unpaid_amount) > 0.004;
+  const issued = ts(b.posted_at) || ts(b.created_at), paidOn = ts(b.paid_at);
+  const overdue = open && overdueIds.has(String(b.id));
+  return {
+    id: 'td-' + b.id, number: b.invoice_number ? '#' + b.invoice_number : '', status: status === 'paid' ? 'paid' : open ? 'open' : status, source: 'TaxDome',
+    billed, paid, balance: open ? num(b.unpaid_amount) : 0, issued: iso(issued), due: null, paidOn: iso(paidOn),
+    daysOut: open ? days(issued, nowMs) : null, daysOverdue: overdue ? Math.max(1, days(issued, nowMs) || 1) : 0,
+    daysToPay: status === 'paid' ? days(issued, paidOn) : null,
+    voided: false, draft: status === 'draft' || status === 'scheduled', isPaid: status === 'paid', open, _issued: issued, _paidOn: paidOn,
+    clientId: String(b.client_id || ''), _created: ts(b.created_at), url: '',
+  };
+}
+const NOISE = /\b(llc|l l c|inc|incorporated|corp|corporation|co|company|pllc|pc|ltd|lp|llp|the|and|trust|estate|of|dba)\b/g;
+const norm = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(NOISE, ' ').replace(/\s+/g, ' ').trim();
+
+/** Pure: HubSpot and TaxDome records in, the Leadership tracker out. */
+function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners = [], companies = [], now, recordUrl,
+  td = null } = {}) {
   const nowMs = now ? Date.parse(now) : Date.now();
   const url = recordUrl || ((t, id) => '#' + t + '/' + id);
   const kinds = stageKinds(pipelines);
@@ -92,9 +113,12 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
   const companyName = {};
   for (const c of companies) companyName[String(c.id)] = (c.properties || {}).name || ('Company ' + c.id);
   const qById = {}; for (const q of quotes) qById[String(q.id)] = quoteView(q);
-  const iById = {}; for (const i of invoices) iById[String(i.id)] = invoiceView(i, nowMs);
+  const iById = {}; for (const i of invoices) { iById[String(i.id)] = Object.assign(invoiceView(i, nowMs), { source: 'HubSpot', url: url(OBJ.invoice, i.id) }); }
   const invOnDeal = new Set();
+  const invCompany = {};
+  for (const inv of invoices) { const c = ids(inv, 'companies')[0]; if (c) invCompany[String(inv.id)] = companyName[c] || ''; }
 
+  // HubSpot deals
   const rows = deals.map(d => {
     const p = d.properties || {};
     const k = (kinds[p.pipeline] || { label: 'Pipeline ' + p.pipeline, stages: {} });
@@ -102,45 +126,107 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     const qs = ids(d, 'quotes').map(id => qById[id]).filter(Boolean);
     const invs = ids(d, 'invoices').map(id => iById[id]).filter(Boolean);
     invs.forEach(i => invOnDeal.add(i.id));
-    const live = invs.filter(i => !i.voided && !i.draft);
     const comp = ids(d, 'companies')[0];
     const elSent = ts(p.engagement_letter_sent_date), elSigned = ts(p.engagement_letter_signed_date);
-    const lost = !!st.lost;
     const signedQ = qs.filter(q => q.signed).sort((a, b) => (a.signedAt || 0) - (b.signedAt || 0))[0];
     const sentQ = qs.filter(q => q.sent).sort((a, b) => (a.sentAt || 0) - (b.sentAt || 0))[0];
-    const signed = !lost && (!!signedQ || st.signed || !!elSigned);
-    const sent = !lost && (signed || !!sentQ || st.sent || !!elSent);
-    const billed = live.reduce((s, i) => s + i.billed, 0);
-    const collected = live.reduce((s, i) => s + i.paid, 0);
-    const balance = live.reduce((s, i) => s + i.balance, 0);
-    const paid = !lost && ((live.length > 0 && live.every(i => i.isPaid)) || (live.length === 0 && st.paid));
-    const sentAt = (sentQ && sentQ.sentAt) || elSent || null;
-    const signedAt = (signedQ && signedQ.signedAt) || elSigned || null;
-    const paidAt = paid && live.length ? Math.max(...live.map(i => i._paidOn || 0)) || null : null;
-    const status = lost ? 'Lost' : paid ? 'Paid' : signed ? (live.length ? 'Signed – invoiced' : 'Signed – not invoiced') : sent ? 'Awaiting signature' : 'Not sent';
     return {
-      id: String(d.id), name: p.dealname || '(no name)', url: url(OBJ.deal, d.id),
+      id: String(d.id), name: p.dealname || '(no name)', url: url(OBJ.deal, d.id), sources: ['HubSpot'],
       company: comp ? (companyName[comp] || '') : '', companyId: comp || null,
       pipelineId: p.pipeline, pipeline: k.label, stage: st.label, owner: ownerName[String(p.hubspot_owner_id)] || (p.hubspot_owner_id ? 'Owner ' + p.hubspot_owner_id : 'Unassigned'),
       amount: num(p.amount) || (signedQ || sentQ || {}).amount || 0,
       created: iso(ts(p.createdate)), closed: iso(ts(p.closedate)),
-      sent, signed, paid, lost, status,
-      sentAt: iso(sentAt), signedAt: iso(signedAt), paidAt: iso(paidAt),
-      waitingDays: sent && !signed ? days(sentAt || ts(p.createdate), nowMs) : null,
-      daysToSign: days(sentAt, signedAt),
-      quotes: qs.map(q => ({ id: q.id, title: q.title, status: q.signed ? 'Signed' : q.sent ? (q.expired ? 'Expired' : 'Awaiting signature') : 'Draft', amount: q.amount, url: url(OBJ.quote, q.id) })),
-      invoices: invs.map(i => ({ id: i.id, number: i.number, status: i.status, billed: i.billed, balance: i.balance, issued: i.issued, due: i.due, daysOverdue: i.daysOverdue, url: url(OBJ.invoice, i.id) })),
-      billed, collected, balance,
-      _created: ts(p.createdate), _sentAt: sentAt, _signedAt: signedAt,
+      lost: !!st.lost, _stagePaid: !!st.paid,
+      _sent: !!sentQ || st.sent || !!elSent, _signed: !!signedQ || st.signed || !!elSigned,
+      _sentAt: (sentQ && sentQ.sentAt) || elSent || null, _signedAt: (signedQ && signedQ.signedAt) || elSigned || null,
+      quotes: qs.map(q => ({ id: q.id, title: q.title, source: 'HubSpot', status: q.signed ? 'Signed' : q.sent ? (q.expired ? 'Expired' : 'Awaiting signature') : 'Draft', amount: q.amount, url: url(OBJ.quote, q.id) })),
+      _inv: invs, _created: ts(p.createdate),
     };
   });
 
-  // Invoices that aren't on a deal still count toward billing and aging.
-  const loose = Object.values(iById).filter(i => !invOnDeal.has(i.id));
-  const allInv = Object.values(iById).filter(i => !i.voided && !i.draft);
+  // TaxDome proposals, each with the invoices it raised (same client, from the proposal on, until the client's next proposal)
+  const tdInv = [];
+  const tdLoose = [];
+  const tdStats = { proposals: 0, merged: 0, error: td && td.error ? td.error : null };
+  if (td && !td.error) {
+    const overdueIds = new Set((td.overdueIds || []).map(String));
+    const cName = {}; for (const c of td.clients || []) cName[String(c.id)] = c.company_name || c.account_name || ('Client ' + c.id);
+    const mName = {}; for (const m of td.members || []) mName[m.type + ':' + m.id] = m.name || m.email || '';
+    const bills = (td.bills || []).map(b => tdBillView(b, nowMs, overdueIds));
+    bills.forEach(b => { b.company = cName[b.clientId] || ''; tdInv.push(b); });
+    const props = (td.proposals || []).map(x => {
+      const sigs = (x.signatures || []).map(g => ts(g.signed_at)).filter(Boolean);
+      const state = String(x.state || '');
+      return { id: String(x.id), name: x.name || 'Proposal', clientId: String(x.client_id || ''), state, created: ts(x.created_at),
+        sent: state !== 'draft', signed: state === 'signed' || state === 'deposit_required', signedAt: sigs.length ? Math.max(...sigs) : null,
+        owner: mName[(x.assignee_type || 'Employee') + ':' + x.assignee_id] || '' };
+    });
+    const byClient = {};
+    for (const x of props) (byClient[x.clientId] = byClient[x.clientId] || []).push(x);
+    Object.values(byClient).forEach(a => a.sort((a1, b1) => (a1.created || 0) - (b1.created || 0)));
+    const linked = {};
+    for (const b of bills) {
+      const list = (byClient[b.clientId] || []).filter(x => x.sent && (x.created || 0) <= (b._created || 0) + 60000);
+      const x = list[list.length - 1];
+      if (x) (linked[x.id] = linked[x.id] || []).push(b); else tdLoose.push(b);
+    }
+    // Match to a HubSpot deal for the same client (by name, within 4 months), so an engagement isn't counted twice.
+    const hsIndex = rows.filter(r => !r.lost).map(r => ({ r, c: norm(r.company), n: norm(r.name) }));
+    const used = new Set();
+    for (const x of props) {
+      tdStats.proposals++;
+      const client = cName[x.clientId] || '';
+      const cn = norm(client);
+      const invs = linked[x.id] || [];
+      let hit = null;
+      if (cn.length >= 4) {
+        const near = h => !h.r._created || !x.created || Math.abs(h.r._created - x.created) <= 120 * DAY;
+        hit = hsIndex.find(h => !used.has(h.r.id) && near(h) && (h.c === cn || (cn.length >= 8 && (h.n.includes(cn) || (h.c && h.c.length >= 8 && cn.includes(h.c))))));
+      }
+      const q = { id: 'td-' + x.id, title: x.name, source: 'TaxDome', status: x.signed ? (x.state === 'deposit_required' ? 'Signed – deposit due' : 'Signed') : x.sent ? 'Awaiting signature' : 'Draft', amount: invs.reduce((s, b) => s + (b.draft ? 0 : b.billed), 0), url: '' };
+      if (hit) {
+        used.add(hit.r.id); tdStats.merged++;
+        const r = hit.r;
+        if (!r.sources.includes('TaxDome')) r.sources.push('TaxDome');
+        r._sent = r._sent || x.sent; r._signed = r._signed || x.signed;
+        if (x.sent && (!r._sentAt || (x.created && x.created < r._sentAt))) r._sentAt = r._sentAt || x.created;
+        if (x.signedAt && !r._signedAt) r._signedAt = x.signedAt;
+        r._inv = r._inv.concat(invs); r.quotes.push(q);
+        if (!r.amount) r.amount = q.amount;
+        continue;
+      }
+      rows.push({
+        id: 'td-' + x.id, name: x.name + (client ? ' – ' + client : ''), url: '', sources: ['TaxDome'],
+        company: client, companyId: null, pipelineId: 'taxdome', pipeline: 'TaxDome engagement letters', stage: q.status,
+        owner: x.owner || 'Unassigned', amount: q.amount, created: iso(x.created), closed: null, lost: false, _stagePaid: false,
+        _sent: x.sent, _signed: x.signed, _sentAt: x.sent ? x.created : null, _signedAt: x.signedAt,
+        quotes: [q], _inv: invs, _created: x.created,
+      });
+    }
+  }
+
+  // Finish every row the same way, whatever it came from.
+  for (const r of rows) {
+    const live = r._inv.filter(i => !i.voided && !i.draft);
+    r.sent = !r.lost && (r._sent || r._signed);
+    r.signed = !r.lost && r._signed;
+    r.paid = !r.lost && ((live.length > 0 && live.every(i => i.isPaid)) || (live.length === 0 && r._stagePaid));
+    if (r.paid && !r.signed) r.signed = r.sent = true;
+    r.billed = live.reduce((s, i) => s + i.billed, 0);
+    r.collected = live.reduce((s, i) => s + i.paid, 0);
+    r.balance = live.reduce((s, i) => s + i.balance, 0);
+    r.sentAt = iso(r._sentAt); r.signedAt = iso(r._signedAt);
+    r.paidAt = r.paid && live.length ? iso(Math.max(...live.map(i => i._paidOn || 0)) || null) : null;
+    r.waitingDays = r.sent && !r.signed ? days(r._sentAt || r._created, nowMs) : null;
+    r.daysToSign = days(r._sentAt, r._signedAt);
+    r.status = r.lost ? 'Lost' : r.paid ? 'Paid' : r.signed ? (live.length ? 'Signed – invoiced' : 'Signed – not invoiced') : r.sent ? 'Awaiting signature' : 'Not sent';
+    r.invoices = r._inv.map(i => ({ id: i.id, number: i.number, source: i.source, status: i.status, billed: i.billed, balance: i.balance, issued: i.issued, due: i.due, daysOverdue: i.daysOverdue, url: i.url }));
+  }
+
+  const hsInvAll = Object.values(iById);
+  const looseHs = hsInvAll.filter(i => !invOnDeal.has(i.id));
+  const allInv = hsInvAll.concat(tdInv).filter(i => !i.voided && !i.draft);
   const openInv = allInv.filter(i => i.open);
-  const invCompany = {};
-  for (const inv of invoices) { const c = ids(inv, 'companies')[0]; if (c) invCompany[String(inv.id)] = companyName[c] || ''; }
 
   const active = rows.filter(r => !r.lost);
   const sum = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0);
@@ -152,7 +238,7 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     notSent: active.filter(r => !r.sent).length,
     awaiting: active.filter(r => r.sent && !r.signed).length, awaitingAmount: sum(active.filter(r => r.sent && !r.signed), r => r.amount),
     signed: active.filter(r => r.signed).length, signedAmount: sum(active.filter(r => r.signed), r => r.amount),
-    signedNotInvoiced: active.filter(r => r.signed && !r.invoices.some(i => i.status !== 'voided' && i.status !== 'draft') && !r.paid).length,
+    signedNotInvoiced: active.filter(r => r.signed && !r.paid && !r.invoices.some(i => i.status !== 'voided' && i.status !== 'draft' && i.status !== 'scheduled')).length,
     paid: active.filter(r => r.paid).length,
     openInvoices: openInv.length, openBalance: sum(openInv, i => i.balance),
     overdueInvoices: openInv.filter(i => i.daysOverdue > 0).length, overdueBalance: sum(openInv.filter(i => i.daysOverdue > 0), i => i.balance),
@@ -160,7 +246,11 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     collectedYtd: sum(allInv.filter(i => i.isPaid && (i._paidOn || 0) >= yearStart), i => i.paid),
     avgDaysToSign: avg(active.map(r => r.daysToSign)),
     avgDaysToPay: avg(allInv.map(i => i.daysToPay)),
-    looseInvoices: loose.filter(i => !i.voided && !i.draft).length,
+    looseInvoices: looseHs.filter(i => !i.voided && !i.draft).length + tdLoose.filter(i => !i.draft).length,
+  };
+  const sources = {
+    hubspot: { deals: rows.filter(r => r.sources.includes('HubSpot')).length, invoices: hsInvAll.length },
+    taxdome: td ? { connected: !td.error, error: tdStats.error, proposals: tdStats.proposals, merged: tdStats.merged, invoices: tdInv.length } : { connected: false },
   };
 
   const group = keyFn => {
@@ -176,7 +266,6 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
     return Object.values(m).sort((a, b) => b.deals - a.deals);
   };
 
-  // Last 12 months: engagements sent, signed and dollars collected.
   const months = [];
   const d0 = new Date(nowMs);
   for (let i = 11; i >= 0; i--) { const d = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - i, 1)); months.push(d.toISOString().slice(0, 7)); }
@@ -193,13 +282,13 @@ function build({ deals = [], quotes = [], invoices = [], pipelines = [], owners 
 
   const invoiceList = openInv.map(i => {
     const deal = rows.find(r => r.invoices.some(x => x.id === i.id));
-    return { id: i.id, number: i.number, balance: i.balance, billed: i.billed, issued: i.issued, due: i.due, daysOut: i.daysOut, daysOverdue: i.daysOverdue,
-      deal: deal ? deal.name : '', dealUrl: deal ? deal.url : '', company: (deal && deal.company) || invCompany[i.id] || '', pipeline: deal ? deal.pipeline : '', url: url(OBJ.invoice, i.id) };
+    return { id: i.id, number: i.number, source: i.source, balance: i.balance, billed: i.billed, issued: i.issued, due: i.due, daysOut: i.daysOut, daysOverdue: i.daysOverdue,
+      deal: deal ? deal.name : '', dealUrl: deal ? deal.url : '', owner: deal ? deal.owner : '', company: (deal && deal.company) || i.company || invCompany[i.id] || '', pipeline: deal ? deal.pipeline : '', url: i.url };
   }).sort((a, b) => b.daysOverdue - a.daysOverdue || b.balance - a.balance);
 
-  const strip = r => { const o = Object.assign({}, r); delete o._created; delete o._sentAt; delete o._signedAt; return o; };
+  const strip = r => { const o = {}; for (const [k, v] of Object.entries(r)) if (k[0] !== '_') o[k] = v; return o; };
   return {
-    asOf: new Date(nowMs).toISOString(), totals,
+    asOf: new Date(nowMs).toISOString(), totals, sources,
     funnel: [{ k: 'notSent', l: 'Not sent', n: totals.notSent }, { k: 'awaiting', l: 'Awaiting signature', n: totals.awaiting },
       { k: 'signedOpen', l: 'Signed, not paid', n: totals.signed - totals.paid }, { k: 'paid', l: 'Paid', n: totals.paid }],
     byPipeline: group(r => r.pipeline), byOwner: group(r => r.owner), byMonth, aging,
@@ -222,7 +311,36 @@ async function fetchAll(hs) {
   return { deals, quotes, invoices, pipelines, owners, companies };
 }
 
-function makeLeadershipRouter({ hubspot, clock }) {
+/** TaxDome proposals, invoices (bills) and the clients and team members they name. Reads only. */
+async function fetchTaxDome(td) {
+  if (!td || !td.configured) return null;
+  try {
+    const TTL = 300;
+    const proposals = await td.all('/proposals', {}, 20, TTL);
+    // Bills page with as_of so a long walk sees one consistent snapshot.
+    const bills = []; let cursor = null, asOf = null;
+    for (let i = 0; i < 30; i++) {
+      const p = await td.get('/bills', Object.assign({ limit: 200 }, cursor ? { cursor, as_of: asOf } : {}), TTL);
+      for (const b of (p && p.data) || []) bills.push(b);
+      asOf = asOf || (p && p.meta && p.meta.visible_as_of);
+      cursor = p && p.meta && p.meta.next_cursor;
+      if (!cursor) break;
+    }
+    const overdue = await td.all('/bills', { filter: { overdue: { eq: 'true' } }, fields: ['id'] }, 10, TTL).catch(() => []);
+    const clientIds = [...new Set([...proposals, ...bills].map(x => String(x.client_id || '')).filter(Boolean))];
+    const clients = [];
+    for (let i = 0; i < clientIds.length; i += 200) {
+      const p = await td.get('/clients', { ids: clientIds.slice(i, i + 200).join(',') }, 3600).catch(() => null);
+      for (const c of (p && p.data) || []) clients.push(c);
+    }
+    const members = await td.members().catch(() => []);
+    return { proposals, bills, overdueIds: overdue.map(b => b.id), clients, members };
+  } catch (e) {
+    return { error: 'TaxDome: ' + (e && e.message ? e.message : 'couldn\'t read proposals and invoices') };
+  }
+}
+
+function makeLeadershipRouter({ hubspot, taxdome, clock }) {
   const router = express.Router();
   const hs = hubspot;
   const wrap = fn => async (req, res, next) => {
@@ -250,13 +368,15 @@ function makeLeadershipRouter({ hubspot, clock }) {
   // Leadership: owners only.
   router.get('/api/leadership/engagements', wrap(async req => {
     if (!atLeast(req.user, 'Owner')) throw new HttpError(403, 'Stratvian Leadership is for owners.');
-    if (!hs || !hs.configured) return { configured: false };
-    if (req.query.refresh === '1') hs.clearCache();
-    const data = await fetchAll(hs);
-    return Object.assign({ configured: true, portalId: hs.portalId }, build(Object.assign(data, { now: clock ? clock() : undefined, recordUrl: hs.recordUrl })));
+    const hsOn = !!(hs && hs.configured), tdOn = !!(taxdome && taxdome.configured);
+    if (!hsOn && !tdOn) return { configured: false };
+    if (req.query.refresh === '1' && hsOn) hs.clearCache();
+    const [data, td] = await Promise.all([hsOn ? fetchAll(hs) : {}, tdOn ? fetchTaxDome(taxdome) : null]);
+    return Object.assign({ configured: true, portalId: hsOn ? hs.portalId : '', hubspot: hsOn, taxdome: tdOn },
+      build(Object.assign(data, { td, now: clock ? clock() : undefined, recordUrl: hsOn ? hs.recordUrl : undefined })));
   }));
 
   return router;
 }
 
-module.exports = { build, stageKinds, fetchAll, makeLeadershipRouter, DEAL_PROPS, QUOTE_PROPS, INVOICE_PROPS };
+module.exports = { build, stageKinds, fetchAll, fetchTaxDome, norm, makeLeadershipRouter, DEAL_PROPS, QUOTE_PROPS, INVOICE_PROPS };
