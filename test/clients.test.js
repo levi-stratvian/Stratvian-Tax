@@ -230,3 +230,15 @@ test('projection from contracts: annual fee minus billed since Oct 1, on the pla
   assert.ok(!r.items.some(i => i.client === 'HubSpot only'));
   assert.strictEqual(r.notes.contracted, 14000); assert.strictEqual(r.notes.notRenewed, 1);
 });
+
+test('fee: this billing year\'s signed HubSpot letter is the contract; a stopped payment plan is not annualized', () => {
+  const td = JSON.parse(JSON.stringify(TD));
+  // Lee: a $7,450 monthly plan in Aug and Sep that stopped, plus the 2027 letter in HubSpot for $19,900.
+  td.bills.push({ id: 80, client_id: 3, amount: 7450, status: 'paid', recurring_invoice_id: 88, created_at: '2026-08-01T00:00:00Z', posted_at: '2026-08-12T00:00:00Z' },
+    { id: 81, client_id: 3, amount: 7450, status: 'paid', recurring_invoice_id: 88, created_at: '2026-08-01T00:00:00Z', posted_at: '2026-09-12T00:00:00Z' });
+  const c0 = buildClients(td, { now: NOW });
+  assert.ok(c0.relationships.find(r => r.name === 'Lee, Sam').fee < 30000); // not 7,450 x 12
+  const deals = [{ id: 'l', name: '2027 Tax Planning & 2026 Tax Return Preparation - Lee, Sam', company: '', lane: 'Tax Compliance', signed: true, lost: false, sources: ['HubSpot'], signedAt: null, amount: 19900 }];
+  const lee = buildClients(td, { now: NOW, deals }).relationships.find(r => r.name === 'Lee, Sam');
+  assert.strictEqual(lee.fee, 19900); assert.strictEqual(lee.feeFrom, 'contract'); assert.strictEqual(lee.cycle.engaged, true);
+});

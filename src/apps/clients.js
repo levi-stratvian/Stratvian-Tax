@@ -38,6 +38,18 @@ function cycleOf(nowMs) {
   return { year, start: Date.UTC(year, 9, 1), end: Date.UTC(year + 1, 9, 1) };
 }
 
+/** A payment plan has stopped when its next installment is more than 20 days late and never came. */
+function planStopped(list, nowMs) {
+  if (list.length < 2) return false;
+  const t = list.map(b => ts(b.posted_at) || 0);
+  const gaps = []; for (let k = 1; k < t.length; k++) gaps.push(Math.max(1, Math.round((t[k] - t[k - 1]) / (30.44 * DAY))));
+  gaps.sort((a, b) => a - b);
+  const every = gaps[Math.floor(gaps.length / 2)];
+  const d = new Date(t[t.length - 1]);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + every, d.getUTCDate());
+  return next < nowMs - 20 * DAY;
+}
+
 /** Group client ids that share a contact (union-find). */
 function groupClients(clientIds, links) {
   const parent = {};
@@ -130,6 +142,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       let planned = 0;
       for (const list of Object.values(plans)) {
         list.sort((a, b) => (ts(a.posted_at) || 0) - (ts(b.posted_at) || 0));
+        if (planStopped(list, nowMs)) { planned += list.reduce((s2, b) => s2 + num(b.amount), 0); continue; }
         const gaps = []; for (let k = 1; k < list.length; k++) gaps.push(Math.max(1, Math.round(((ts(list[k].posted_at) || 0) - (ts(list[k - 1].posted_at) || 0)) / (30.44 * DAY))));
         gaps.sort((a, b) => a - b);
         const inst = num(list[list.length - 1].amount);
@@ -150,7 +163,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     let every = null;
     {
       const recs = {}; B.forEach(b => { if (b.recurring_invoice_id) (recs[b.recurring_invoice_id] = recs[b.recurring_invoice_id] || []).push(b); });
-      const live = Object.values(recs).map(l => l.sort((a, b) => (ts(a.posted_at) || 0) - (ts(b.posted_at) || 0))).filter(l => (ts(l[l.length - 1].posted_at) || 0) > nowMs - 150 * DAY);
+      const live = Object.values(recs).map(l => l.sort((a, b) => (ts(a.posted_at) || 0) - (ts(b.posted_at) || 0))).filter(l => (ts(l[l.length - 1].posted_at) || 0) > nowMs - 150 * DAY && !planStopped(l, nowMs));
       if (live.length) {
         const l = live[0], g2 = [];
         for (let k = 1; k < l.length; k++) g2.push(Math.max(1, Math.round(((ts(l[k].posted_at) || 0) - (ts(l[k - 1].posted_at) || 0)) / (30.44 * DAY))));
@@ -159,7 +172,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       }
     }
     const engaged = signed.some(p => (ts(p.created_at) || 0) >= cyc.start - 120 * DAY) || tdBilledCycle > 0 || retJobs.some(x => x.year === cyc.year) || !!every;
-    const cycle = { tdBilled: Math.round(tdBilledCycle), hsBilled: 0, every, engaged };
+    const cycle = { tdBilled: Math.round(tdBilledCycle), hsBilled: 0, every, engaged, contract: 0 };
     const primary = cs.slice().sort((a, b) => (a.account_type === 'individual' ? -1 : 1) - (b.account_type === 'individual' ? -1 : 1))[0];
     const ams = R.filter(a => isRole(a, /^account manager$/i));
     const onPrimary = ams.filter(a => String(a.client_id) === String(primary.id)).map(who).filter(Boolean);
@@ -213,7 +226,8 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
       if (!r.tdFee && d.amount) { r.tdFee = d.amount; r.fee = Math.max(r.fee, d.amount); r.size = sizeOf(r.fee); }
       // A signed HubSpot letter is when they became a client, if it came first.
       const signedOn = ts(d.signedAt);
-      if (r.cycle && signedOn && signedOn >= cyc.start - 120 * DAY) r.cycle.engaged = true;
+      const thisYearsLetter = new RegExp('\\b' + (cyc.year + 1) + '\\s+tax planning|\\b' + cyc.year + '\\s+tax return', 'i').test(d.name || '');
+      if (r.cycle && ((signedOn && signedOn >= cyc.start - 120 * DAY) || thisYearsLetter)) { r.cycle.engaged = true; r.cycle.contract += d.amount || 0; }
       if (signedOn && (!ts(r.start) || signedOn < ts(r.start))) { r.start = iso(signedOn); r.startMonth = ym(signedOn); r.prospect = false; r.laneStart['Tax Compliance'] = iso(signedOn); }
       continue;
     }
@@ -240,6 +254,7 @@ function buildClients(tdIn, { now, settings, deals = [], invoices = [] } = {}) {
     if (r.cycle && Date.parse(i.issued) >= cyc.start) r.cycle.hsBilled += i.billed || 0;
   }
   rels.forEach(r => {
+    if (r.cycle && r.cycle.contract > 0) { r.tdFee = Math.round(r.cycle.contract); r.fee = r.tdFee; r.size = sizeOf(r.fee); r.feeFrom = 'contract'; delete r._hs12; }
     if (r.sources.includes('TaxDome') && r._hs12) {
       const f = Math.round(Math.max(r._plan || 0, (r._td12 || 0) + r._hs12, r.tdFee || 0));
       r.tdFee = f; r.fee = f; r.size = sizeOf(f);
